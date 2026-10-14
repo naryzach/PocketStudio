@@ -4,6 +4,7 @@ import android.app.Application
 import com.naryzach.pocketstudio.audio.AudioCapture
 import com.naryzach.pocketstudio.audio.AudioFiles
 import com.naryzach.pocketstudio.audio.BackingPlayer
+import com.naryzach.pocketstudio.audio.LiveSynth
 import com.naryzach.pocketstudio.audio.Metronome
 import com.naryzach.pocketstudio.audio.PracticeClick
 import com.naryzach.pocketstudio.audio.RecordingController
@@ -12,6 +13,7 @@ import com.naryzach.pocketstudio.audio.Tuner
 import com.naryzach.pocketstudio.data.ChordBook
 import com.naryzach.pocketstudio.data.Exporter
 import com.naryzach.pocketstudio.data.MixManager
+import com.naryzach.pocketstudio.data.NotationAudio
 import com.naryzach.pocketstudio.data.StudioRepository
 import com.naryzach.pocketstudio.data.backup.SyncManager
 import com.naryzach.pocketstudio.data.db.AppDatabase
@@ -34,9 +36,13 @@ class AppContainer(app: Application) {
     val exporter = Exporter(app, files)
     val player = TakePlayer()
     val tuner = Tuner(app)
-    val mix = MixManager(db, files)
+    val notation = NotationAudio(files) { settings.current.keySound }
+    val mix = MixManager(db, files, notation)
     val chords = ChordBook(db.chords(), scope) { repo.onChanged() }
     val click = PracticeClick()
+
+    /** The on-screen piano's instrument, started and stopped by the piano screen. */
+    val keys = LiveSynth()
 
     /** The session the Studio tab is working on: set when a session is opened, or picked in the Studio itself. */
     val studioIdea = MutableStateFlow<String?>(null)

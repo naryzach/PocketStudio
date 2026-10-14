@@ -20,6 +20,7 @@ import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.widthIn
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.itemsIndexed
+import androidx.compose.foundation.lazy.rememberLazyListState
 import androidx.compose.foundation.lazy.LazyListScope
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.shape.RoundedCornerShape
@@ -40,6 +41,7 @@ import androidx.compose.material3.OutlinedButton
 import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateListOf
 import androidx.compose.runtime.mutableStateOf
@@ -71,7 +73,14 @@ private enum class Tool { Note, Erase }
  * bottom for the left), tap the same spot again with the same length to build a chord. Everything changes through [onChange].
  */
 @Composable
-fun ScoreEditor(score: Score, onChange: (Score) -> Unit, onShare: (barsPerLine: Int, pdf: Boolean) -> Unit, modifier: Modifier = Modifier) {
+fun ScoreEditor(
+    score: Score,
+    onChange: (Score) -> Unit,
+    onShare: (barsPerLine: Int, pdf: Boolean) -> Unit,
+    modifier: Modifier = Modifier,
+    /** The (bar, sixteenth) being played right now, to light up while the music plays. */
+    playhead: Pair<Int, Int>? = null,
+) {
     var base by rememberSaveable { mutableStateOf(4) }       // the length of the next note, in sixteenths, without a dot
     var dotted by rememberSaveable { mutableStateOf(false) }
     var tool by rememberSaveable { mutableStateOf(Tool.Note) }
@@ -140,17 +149,25 @@ fun ScoreEditor(score: Score, onChange: (Score) -> Unit, onShare: (barsPerLine: 
         val ink = MaterialTheme.colorScheme.onSurface
         val paper = MaterialTheme.colorScheme.surface
         val markColor = MaterialTheme.colorScheme.primary.copy(alpha = 0.14f)
+        val playColor = MaterialTheme.colorScheme.tertiary.copy(alpha = 0.28f)
+        val listState = rememberLazyListState()
         BoxWithConstraints(Modifier.weight(1f).fillMaxWidth()) {
             val density = LocalDensity.current
             val widthPx = with(density) { (maxWidth - 16.dp).toPx() }
             val g = with(density) { (if (perLine == 1) 11.dp else 9.dp).toPx() }
             val systems = remember(score.bars.size, score.num, score.den, score.fifths, perLine, widthPx, g) { ScoreLayout.systems(score, perLine, widthPx, g) }
-            LazyColumn(Modifier.fillMaxWidth(), contentPadding = androidx.compose.foundation.layout.PaddingValues(horizontal = 8.dp, vertical = 4.dp)) {
+            // keep the line being played in view
+            LaunchedEffect(playhead?.first, perLine) {
+                val bar = playhead?.first ?: return@LaunchedEffect
+                val line = bar / perLine
+                if (listState.layoutInfo.visibleItemsInfo.none { it.index == line }) listState.animateScrollToItem(line)
+            }
+            LazyColumn(Modifier.fillMaxWidth(), state = listState, contentPadding = androidx.compose.foundation.layout.PaddingValues(horizontal = 8.dp, vertical = 4.dp)) {
                 itemsIndexed(systems) { _, sys ->
                     Canvas(
                         Modifier.fillMaxWidth().height(with(density) { sys.height.toDp() })
                             .pointerInput(sys) { detectTapGestures { p -> sys.hit(p.x, p.y, gridNow)?.let { onTap(it) } } },
-                    ) { drawSystem(score, sys, ink, paper, mark, markColor) }
+                    ) { drawSystem(score, sys, ink, paper, playhead ?: mark, if (playhead != null) playColor else markColor) }
                 }
                 item {
                     Text(

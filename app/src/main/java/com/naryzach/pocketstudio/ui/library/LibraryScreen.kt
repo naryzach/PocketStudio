@@ -182,7 +182,7 @@ fun LibraryScreen(
     }
 }
 
-/** One session in a list. In the trash it offers Restore and Delete forever instead of the favourite star. */
+/** One session in a list. In the trash it offers Restore and Delete forever instead of the favorite star. */
 @Composable
 internal fun IdeaCard(
     row: IdeaRow,

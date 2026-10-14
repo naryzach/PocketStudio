@@ -56,7 +56,7 @@ internal fun tapTempo(times: List<Long>): Int? {
     return (60000.0 / avg).roundToInt().coerceIn(30, 300)
 }
 
-/** A click to practise with. It shares the tempo that the recording screen's count-in uses. */
+/** A click to practice with. It shares the tempo that the recording screen's count-in uses. */
 @Composable
 fun MetronomePanel() {
     val container = rememberContainer()

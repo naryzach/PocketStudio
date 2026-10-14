@@ -45,6 +45,9 @@ interface IdeaDao {
     @Query("UPDATE ideas SET reverb = :reverb, updatedAt = :now WHERE id = :id")
     suspend fun setReverb(id: String, reverb: Int, now: Long)
 
+    @Query("UPDATE ideas SET mixMaster = :master, mixBass = :bass, mixTreble = :treble, updatedAt = :now WHERE id = :id")
+    suspend fun setMixTone(id: String, master: Int, bass: Int, treble: Int, now: Long)
+
     @Query("UPDATE ideas SET chordSet = :chordSet, updatedAt = :now WHERE id = :id")
     suspend fun setChordSet(id: String, chordSet: String, now: Long)
 
@@ -117,6 +120,9 @@ interface TakeDao {
     @Query("UPDATE takes SET volume = :volume, pan = :pan, inMix = :inMix, offsetMs = :offsetMs WHERE id = :id")
     suspend fun setMix(id: String, volume: Float, pan: Float, inMix: Boolean, offsetMs: Int)
 
+    @Query("UPDATE takes SET bass = :bass, treble = :treble, reverb = :reverb WHERE id = :id")
+    suspend fun setFx(id: String, bass: Int, treble: Int, reverb: Int)
+
     @Query("SELECT * FROM takes WHERE ideaId = :ideaId AND inMix = 1 ORDER BY createdAt")
     suspend fun mixOf(ideaId: String): List<TakeEntity>
 
@@ -188,4 +194,46 @@ interface ChordDao {
 
     @Query("DELETE FROM custom_chords WHERE id = :id")
     suspend fun delete(id: String)
+}
+
+@Dao
+interface SongDao {
+    @Insert(onConflict = OnConflictStrategy.REPLACE)
+    suspend fun insertTrack(track: SongTrackEntity)
+
+    @Insert(onConflict = OnConflictStrategy.REPLACE)
+    suspend fun insertClip(clip: SongClipEntity)
+
+    @Query("SELECT * FROM song_tracks WHERE ideaId = :ideaId ORDER BY sortOrder, rowid")
+    fun tracks(ideaId: String): Flow<List<SongTrackEntity>>
+
+    @Query("SELECT * FROM song_clips WHERE ideaId = :ideaId ORDER BY startMs, rowid")
+    fun clips(ideaId: String): Flow<List<SongClipEntity>>
+
+    @Query("SELECT * FROM song_tracks WHERE ideaId = :ideaId ORDER BY sortOrder, rowid")
+    suspend fun tracksNow(ideaId: String): List<SongTrackEntity>
+
+    @Query("SELECT * FROM song_clips WHERE ideaId = :ideaId ORDER BY startMs, rowid")
+    suspend fun clipsNow(ideaId: String): List<SongClipEntity>
+
+    @Query("SELECT * FROM song_tracks")
+    suspend fun allTracks(): List<SongTrackEntity>
+
+    @Query("SELECT * FROM song_clips")
+    suspend fun allClips(): List<SongClipEntity>
+
+    @Query("SELECT COALESCE(MAX(sortOrder), -1) FROM song_tracks WHERE ideaId = :ideaId")
+    suspend fun lastOrder(ideaId: String): Int
+
+    @Query("UPDATE song_tracks SET name = :name WHERE id = :id")
+    suspend fun renameTrack(id: String, name: String)
+
+    @Query("UPDATE song_tracks SET volume = :volume, muted = :muted WHERE id = :id")
+    suspend fun setTrackMix(id: String, volume: Float, muted: Boolean)
+
+    @Query("DELETE FROM song_tracks WHERE id = :id")
+    suspend fun deleteTrack(id: String)
+
+    @Query("DELETE FROM song_clips WHERE id = :id")
+    suspend fun deleteClip(id: String)
 }

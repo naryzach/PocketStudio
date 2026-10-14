@@ -275,7 +275,7 @@ private fun DrawScope.drawRest(e: ScoreEvent, sys: SystemLayout, local: Int, sta
     if (dotted) drawCircle(ink, 0.17f * g, Offset(dotX, mid - 0.5f * g))
 }
 
-/** A sharp (1), flat (-1) or natural (0) sign centred on ([x], [y]). */
+/** A sharp (1), flat (-1) or natural (0) sign centered on ([x], [y]). */
 fun DrawScope.drawAccidental(alter: Int, x: Float, y: Float, g: Float, ink: Color) {
     val w = maxOf(1f, g * 0.1f)
     when (alter) {

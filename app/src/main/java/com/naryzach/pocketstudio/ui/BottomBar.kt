@@ -79,7 +79,7 @@ fun StudioBottomBar(current: Dest?, onGo: (Dest) -> Unit) {
 
 /**
  * The big red circle that sits half above the bar. While a recording is running it shows a stop square and takes you back to
- * the recording. Place it at the bottom centre of the screen, over the bar.
+ * the recording. Place it at the bottom center of the screen, over the bar.
  */
 @Composable
 fun RecordButton(recording: Boolean, onClick: () -> Unit, modifier: Modifier = Modifier) {

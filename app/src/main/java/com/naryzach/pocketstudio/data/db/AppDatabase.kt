@@ -8,8 +8,11 @@ import androidx.room.migration.Migration
 import androidx.sqlite.db.SupportSQLiteDatabase
 
 @Database(
-    entities = [IdeaEntity::class, TakeEntity::class, MarkerEntity::class, IdeaTagEntity::class, CustomChordEntity::class],
-    version = 3,
+    entities = [
+        IdeaEntity::class, TakeEntity::class, MarkerEntity::class, IdeaTagEntity::class, CustomChordEntity::class,
+        SongTrackEntity::class, SongClipEntity::class,
+    ],
+    version = 5,
     exportSchema = true,
 )
 abstract class AppDatabase : RoomDatabase() {
@@ -18,6 +21,7 @@ abstract class AppDatabase : RoomDatabase() {
     abstract fun markers(): MarkerDao
     abstract fun tags(): TagDao
     abstract fun chords(): ChordDao
+    abstract fun song(): SongDao
 
     companion object {
         /** v2: tab, capo and reverb on ideas; the mixer controls on takes. Existing rows get neutral defaults. */
@@ -46,9 +50,45 @@ abstract class AppDatabase : RoomDatabase() {
             }
         }
 
+        /** v4: how loud the finished mix is and its bass and treble, per idea. */
+        val MIGRATION_3_4 = object : Migration(3, 4) {
+            override fun migrate(db: SupportSQLiteDatabase) {
+                db.execSQL("ALTER TABLE ideas ADD COLUMN mixMaster INTEGER NOT NULL DEFAULT 100")
+                db.execSQL("ALTER TABLE ideas ADD COLUMN mixBass INTEGER NOT NULL DEFAULT 0")
+                db.execSQL("ALTER TABLE ideas ADD COLUMN mixTreble INTEGER NOT NULL DEFAULT 0")
+            }
+        }
+
+        /** v5: each take's own bass, treble and reverb, and the song builder's layers and clips. */
+        val MIGRATION_4_5 = object : Migration(4, 5) {
+            override fun migrate(db: SupportSQLiteDatabase) {
+                db.execSQL("ALTER TABLE takes ADD COLUMN bass INTEGER NOT NULL DEFAULT 0")
+                db.execSQL("ALTER TABLE takes ADD COLUMN treble INTEGER NOT NULL DEFAULT 0")
+                db.execSQL("ALTER TABLE takes ADD COLUMN reverb INTEGER NOT NULL DEFAULT 0")
+                // the song builder: layers of a song and the clips placed on them (the SQL is what Room exported for version 5)
+                db.execSQL(
+                    "CREATE TABLE IF NOT EXISTS `song_tracks` (`id` TEXT NOT NULL, `ideaId` TEXT NOT NULL, `name` TEXT NOT NULL, " +
+                        "`colorIndex` INTEGER NOT NULL DEFAULT 0, `volume` REAL NOT NULL DEFAULT 1.0, `muted` INTEGER NOT NULL DEFAULT 0, " +
+                        "`sortOrder` INTEGER NOT NULL DEFAULT 0, PRIMARY KEY(`id`), " +
+                        "FOREIGN KEY(`ideaId`) REFERENCES `ideas`(`id`) ON UPDATE NO ACTION ON DELETE CASCADE )",
+                )
+                db.execSQL("CREATE INDEX IF NOT EXISTS `index_song_tracks_ideaId` ON `song_tracks` (`ideaId`)")
+                db.execSQL(
+                    "CREATE TABLE IF NOT EXISTS `song_clips` (`id` TEXT NOT NULL, `ideaId` TEXT NOT NULL, `trackId` TEXT NOT NULL, " +
+                        "`takeId` TEXT NOT NULL, `startMs` INTEGER NOT NULL, `srcStartMs` INTEGER NOT NULL DEFAULT 0, " +
+                        "`srcEndMs` INTEGER NOT NULL DEFAULT 0, `volume` REAL NOT NULL DEFAULT 1.0, PRIMARY KEY(`id`), " +
+                        "FOREIGN KEY(`trackId`) REFERENCES `song_tracks`(`id`) ON UPDATE NO ACTION ON DELETE CASCADE , " +
+                        "FOREIGN KEY(`takeId`) REFERENCES `takes`(`id`) ON UPDATE NO ACTION ON DELETE CASCADE )",
+                )
+                db.execSQL("CREATE INDEX IF NOT EXISTS `index_song_clips_ideaId` ON `song_clips` (`ideaId`)")
+                db.execSQL("CREATE INDEX IF NOT EXISTS `index_song_clips_trackId` ON `song_clips` (`trackId`)")
+                db.execSQL("CREATE INDEX IF NOT EXISTS `index_song_clips_takeId` ON `song_clips` (`takeId`)")
+            }
+        }
+
         fun build(context: Context): AppDatabase =
             Room.databaseBuilder(context.applicationContext, AppDatabase::class.java, "pocketstudio.db")
-                .addMigrations(MIGRATION_1_2, MIGRATION_2_3)
+                .addMigrations(MIGRATION_1_2, MIGRATION_2_3, MIGRATION_3_4, MIGRATION_4_5)
                 .build()
     }
 }

@@ -1,0 +1,176 @@
+package com.naryzach.pocketstudio.ui.studio
+
+import android.content.Intent
+import androidx.lifecycle.ViewModel
+import androidx.lifecycle.viewModelScope
+import com.naryzach.pocketstudio.AppContainer
+import com.naryzach.pocketstudio.data.Exported
+import com.naryzach.pocketstudio.data.Snap
+import com.naryzach.pocketstudio.data.SongLogic
+import com.naryzach.pocketstudio.data.db.IdeaEntity
+import com.naryzach.pocketstudio.data.db.SongClipEntity
+import com.naryzach.pocketstudio.data.db.SongTrackEntity
+import com.naryzach.pocketstudio.data.db.TakeEntity
+import kotlinx.coroutines.flow.MutableStateFlow
+import kotlinx.coroutines.flow.SharingStarted
+import kotlinx.coroutines.flow.StateFlow
+import kotlinx.coroutines.flow.combine
+import kotlinx.coroutines.flow.distinctUntilChanged
+import kotlinx.coroutines.flow.drop
+import kotlinx.coroutines.flow.map
+import kotlinx.coroutines.flow.stateIn
+import kotlinx.coroutines.launch
+import java.util.UUID
+
+/** The song builder for one session: layers, the clips on them, the line that playback starts from, and playing the whole arrangement. */
+class SongViewModel(private val c: AppContainer, val ideaId: String) : ViewModel() {
+    val idea: StateFlow<IdeaEntity?> = c.repo.idea(ideaId).stateIn(viewModelScope, SharingStarted.WhileSubscribed(5000), null)
+    val takes: StateFlow<List<TakeEntity>> = c.repo.takesOf(ideaId).stateIn(viewModelScope, SharingStarted.WhileSubscribed(5000), emptyList())
+    val tracks: StateFlow<List<SongTrackEntity>> = c.repo.songTracks(ideaId).stateIn(viewModelScope, SharingStarted.WhileSubscribed(5000), emptyList())
+    val clips: StateFlow<List<SongClipEntity>> = c.repo.songClips(ideaId).stateIn(viewModelScope, SharingStarted.WhileSubscribed(5000), emptyList())
+    val player get() = c.player.state
+
+    val songId = "song:$ideaId"
+    val rendering = MutableStateFlow(false)
+    val busy = MutableStateFlow<String?>(null)
+    val message = MutableStateFlow<String?>(null)
+
+    /** Where playback starts from, and where "split" cuts. Moved by tapping the ruler or an empty spot on a layer. */
+    val cursorMs = MutableStateFlow(0L)
+    val selectedClip = MutableStateFlow<String?>(null)
+    val selectedTrack = MutableStateFlow<String?>(null)
+    val snap = MutableStateFlow(Snap.BEAT)
+
+    /** How wide a second is on screen. */
+    val dpPerSec = MutableStateFlow(28f)
+
+    fun bpm(): Int = idea.value?.bpm?.takeIf { it > 0 } ?: c.settings.current.bpm
+
+    fun consumeMessage() { message.value = null }
+    fun shareIntent(exported: Exported): Intent = c.exporter.shareIntent(exported)
+
+    // ---- playing ---------------------------------------------------------------------------------------------
+
+    /** Renders the arrangement (instant when nothing changed since last time) and plays it from the line, or pauses it. */
+    fun play() {
+        viewModelScope.launch {
+            if (c.player.state.value.takeId == songId) { c.player.toggle(songId, java.io.File(""), 0); return@launch }
+            rendering.value = true
+            val rendered = c.mix.renderSong(ideaId)
+            rendering.value = false
+            if (rendered == null) { message.value = "Put a clip on a layer first."; return@launch }
+            c.player.toggle(songId, rendered.file, rendered.durationMs)
+            if (cursorMs.value > 0) c.player.seekTo(cursorMs.value)
+        }
+    }
+
+    /** Puts the line at [ms]: playback (or the next play) goes on from there. */
+    fun seek(ms: Long) {
+        val to = ms.coerceAtLeast(0)
+        cursorMs.value = to
+        if (c.player.state.value.takeId == songId) c.player.seekTo(to)
+    }
+
+    fun stopPlayback() = c.player.releaseIf(songId)
+
+    fun setZoom(dp: Float) { dpPerSec.value = dp.coerceIn(6f, 180f) }
+
+    // ---- layers ------------------------------------------------------------------------------------------------
+
+    fun addTrack(name: String) { viewModelScope.launch { selectedTrack.value = c.repo.addSongTrack(ideaId, name) } }
+    fun renameTrack(track: SongTrackEntity, name: String) { viewModelScope.launch { c.repo.renameSongTrack(ideaId, track.id, name) } }
+    fun setTrackMix(track: SongTrackEntity, volume: Float, muted: Boolean) { viewModelScope.launch { c.repo.setSongTrackMix(ideaId, track.id, volume, muted) } }
+    fun deleteTrack(track: SongTrackEntity) {
+        viewModelScope.launch {
+            if (selectedTrack.value == track.id) selectedTrack.value = null
+            clips.value.firstOrNull { it.id == selectedClip.value && it.trackId == track.id }?.let { selectedClip.value = null }
+            c.repo.deleteSongTrack(ideaId, track.id)
+        }
+    }
+
+    fun startFromTakes() { viewModelScope.launch { c.repo.startSongFromTakes(ideaId) } }
+
+    // ---- clips -------------------------------------------------------------------------------------------------
+
+    /** Puts [take] on [track] at the line (snapped). */
+    fun addClip(track: SongTrackEntity, take: TakeEntity) {
+        viewModelScope.launch {
+            val at = SongLogic.snap(cursorMs.value, bpm(), snap.value)
+            selectedClip.value = c.repo.addSongClip(ideaId, track.id, take.id, at)
+            selectedTrack.value = track.id
+        }
+    }
+
+    private fun clipOf(id: String) = clips.value.firstOrNull { it.id == id }
+    private fun durationOf(clip: SongClipEntity) = takes.value.firstOrNull { it.id == clip.takeId }?.durationMs ?: 0L
+
+    fun moveClip(id: String, startMs: Long, trackId: String) {
+        val clip = clipOf(id) ?: return
+        viewModelScope.launch { c.repo.saveSongClips(ideaId, listOf(clip.copy(startMs = startMs, trackId = trackId))) }
+    }
+
+    fun setClip(clip: SongClipEntity) { viewModelScope.launch { c.repo.saveSongClips(ideaId, listOf(clip)) } }
+
+    fun deleteClip(id: String) {
+        viewModelScope.launch {
+            if (selectedClip.value == id) selectedClip.value = null
+            c.repo.deleteSongClip(ideaId, id)
+        }
+    }
+
+    fun duplicateClip(id: String) {
+        val clip = clipOf(id) ?: return
+        viewModelScope.launch {
+            // the copy goes right after the original on the same layer, so it plays straight on
+            val copy = clip.copy(id = UUID.randomUUID().toString(), startMs = SongLogic.endMs(clip, durationOf(clip)))
+            c.repo.saveSongClips(ideaId, listOf(copy))
+            selectedClip.value = copy.id
+        }
+    }
+
+    /** Cuts the selected clip in two at the line. */
+    fun splitAtCursor(id: String) {
+        val clip = clipOf(id) ?: return
+        val parts = SongLogic.split(clip, cursorMs.value, durationOf(clip), UUID.randomUUID().toString())
+        if (parts == null) { message.value = "Put the line inside the clip to cut it there."; return }
+        viewModelScope.launch {
+            c.repo.saveSongClips(ideaId, listOf(parts.first, parts.second))
+            selectedClip.value = parts.second.id
+        }
+    }
+
+    // ---- keeping and sharing the result ---------------------------------------------------------------------
+
+    fun saveAsTake() {
+        viewModelScope.launch {
+            busy.value = "Mixing the song..."
+            val rendered = c.mix.renderSong(ideaId)
+            busy.value = null
+            if (rendered == null) { message.value = "Put a clip on a layer first."; return@launch }
+            val saved = c.repo.addDerivedTake(ideaId, rendered.file, "Song", "Arranged in the song builder")
+            message.value = if (saved != null) "Saved the song as a new take." else "Couldn't save the song."
+        }
+    }
+
+    fun export(asM4a: Boolean, done: (Exported) -> Unit) {
+        viewModelScope.launch {
+            busy.value = if (asM4a) "Converting the song to M4A..." else "Mixing the song..."
+            val rendered = c.mix.renderSong(ideaId)
+            if (rendered == null) message.value = "Put a clip on a layer first."
+            else c.exporter.exportAudio(rendered.file, "${idea.value?.title ?: "Idea"} - Song", asM4a).onSuccess(done).onFailure { message.value = it.message ?: "Couldn't export that." }
+            busy.value = null
+        }
+    }
+
+    init {
+        // what is playing was made from the arrangement as it was: when anything that goes into it changes, let it go so the next play is fresh
+        viewModelScope.launch {
+            val ideaPart = idea.map { i -> i?.let { "${it.reverb},${it.mixMaster},${it.mixBass},${it.mixTreble}" } }
+            combine(tracks, clips, takes, ideaPart) { t, cl, tk, extra ->
+                t.joinToString("|") { "${it.id}:${it.volume}:${it.muted}" } + "#" +
+                    cl.joinToString("|") { "${it.id}:${it.trackId}:${it.startMs}:${it.srcStartMs}:${it.srcEndMs}:${it.volume}" } + "#" +
+                    tk.joinToString("|") { "${it.id}:${it.volume}:${it.pan}:${it.offsetMs}:${it.bass},${it.treble},${it.reverb}" } + "#$extra"
+            }.distinctUntilChanged().drop(1).collect { c.player.releaseIf(songId) }
+        }
+    }
+}

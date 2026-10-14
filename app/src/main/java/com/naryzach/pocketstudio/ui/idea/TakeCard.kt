@@ -78,14 +78,17 @@ fun TakeCard(
     onDelete: () -> Unit,
     onShare: (Boolean) -> Unit,
     onSaveCopy: (Boolean) -> Unit,
-    onSpeed: (Float) -> Unit = {},
-    onLoopPoint: () -> Unit = {},
-    onToggleLoop: () -> Unit = {},
-    onClearLoop: () -> Unit = {},
     onAddMarker: (String) -> Unit = {},
     onDeleteMarker: (MarkerEntity) -> Unit = {},
     onRenameMarker: (MarkerEntity, String) -> Unit = { _, _ -> },
     onMix: (Float, Float, Boolean, Int) -> Unit = { _, _, _, _ -> },
+    onFx: (bass: Int, treble: Int, reverb: Int) -> Unit = { _, _, _ -> },
+    /** The speed playback is set to (shared by everything that plays) and what changes it, for the options under the equalizer button. */
+    speed: Float = 1f,
+    onSpeed: (Float) -> Unit = {},
+    onLoopPoint: () -> Unit = {},
+    onToggleLoop: () -> Unit = {},
+    onClearLoop: () -> Unit = {},
     onTrim: (Long, Long, Int, Int) -> Unit = { _, _, _, _ -> },
     onNeedLoop: () -> Unit = {},
 ) {
@@ -99,8 +102,10 @@ fun TakeCard(
     var editingMarker by remember { mutableStateOf<MarkerEntity?>(null) }
     val peaks = remember(take.peaks) { Peaks.heights(take.peaks) }
     val active = player != null
-    val duration = (player?.durationMs?.takeIf { it > 0 } ?: take.durationMs).coerceAtLeast(1)
-    val position = player?.positionMs ?: 0L
+    // a take with its own reverb is played from a copy that rings on a little after the end: the waveform keeps the length it was recorded at
+    val hasFx = take.bass != 0 || take.treble != 0 || take.reverb != 0
+    val duration = (if (hasFx) take.durationMs else player?.durationMs?.takeIf { it > 0 } ?: take.durationMs).coerceAtLeast(1)
+    val position = (player?.positionMs ?: 0L).coerceAtMost(duration)
     val isWav = take.fileName.endsWith(".wav", ignoreCase = true)
 
     Card(Modifier.fillMaxWidth(), colors = CardDefaults.cardColors(containerColor = MaterialTheme.colorScheme.surfaceContainerLow)) {
@@ -153,26 +158,6 @@ fun TakeCard(
                     }
                 }
             }
-            if (full && player != null) {
-                Row(horizontalArrangement = Arrangement.spacedBy(8.dp), verticalAlignment = Alignment.CenterVertically) {
-                    listOf(0.5f to "½×", 0.75f to "¾×", 1f to "1×").forEach { (speed, label) ->
-                        FilterChip(selected = player.speed == speed, onClick = { onSpeed(speed) }, label = { Text(label, maxLines = 1) })
-                    }
-                    Spacer(Modifier.weight(1f))
-                    // tap once to mark where the loop starts, again for where it ends, then it toggles on and off
-                    val loopLabel = when {
-                        player.loopStartMs == null -> "Loop from here"
-                        player.loopEndMs == null -> "To here"
-                        else -> if (player.loopOn) "Loop on" else "Loop off"
-                    }
-                    FilterChip(
-                        selected = player.loopOn,
-                        onClick = { if (player.loopStartMs != null && player.loopEndMs != null) onToggleLoop() else onLoopPoint() },
-                        label = { Text(loopLabel, maxLines = 1) }, leadingIcon = { Icon(Icons.Filled.Repeat, null, Modifier.width(18.dp)) },
-                    )
-                    if (player.loopStartMs != null) IconButton(onClick = onClearLoop) { Icon(Icons.Filled.Close, "Clear loop") }
-                }
-            }
             if (full && markers.isNotEmpty()) {
                 LazyRow(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
                     items(markers, key = { it.id }) { m ->
@@ -191,7 +176,7 @@ fun TakeCard(
                     }
                 }
             }
-            if (full) MixControls(take, onChange = onMix)
+            if (full) MixControls(take, player, speed, onChange = onMix, onFx = onFx, onSpeed = onSpeed, onLoopPoint = onLoopPoint, onToggleLoop = onToggleLoop, onClearLoop = onClearLoop)
         }
     }
 

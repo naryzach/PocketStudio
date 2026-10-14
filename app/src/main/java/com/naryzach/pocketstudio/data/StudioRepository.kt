@@ -13,6 +13,8 @@ import com.naryzach.pocketstudio.data.db.IdeaEntity
 import com.naryzach.pocketstudio.data.db.IdeaRow
 import com.naryzach.pocketstudio.data.db.IdeaTagEntity
 import com.naryzach.pocketstudio.data.db.MarkerEntity
+import com.naryzach.pocketstudio.data.db.SongClipEntity
+import com.naryzach.pocketstudio.data.db.SongTrackEntity
 import com.naryzach.pocketstudio.data.db.StorageTotals
 import com.naryzach.pocketstudio.data.db.TagCount
 import com.naryzach.pocketstudio.data.db.TakeEntity
@@ -76,8 +78,63 @@ class StudioRepository(
     suspend fun setCapo(id: String, capo: Int) { ideas.setCapo(id, capo, now()); onChanged() }
     suspend fun setTab(id: String, tabJson: String) { ideas.setTab(id, tabJson, now()); onChanged() }
     suspend fun setReverb(id: String, reverb: Int) { ideas.setReverb(id, reverb.coerceIn(0, 100), now()); onChanged() }
+    suspend fun setMixTone(id: String, master: Int, bass: Int, treble: Int) {
+        ideas.setMixTone(id, master.coerceIn(0, 150), bass.coerceIn(-12, 12), treble.coerceIn(-12, 12), now()); onChanged()
+    }
     suspend fun setChordSet(id: String, chords: List<String>) { ideas.setChordSet(id, chords.joinToString(" "), now()); onChanged() }
     suspend fun setScore(id: String, scoreJson: String) { ideas.setScore(id, scoreJson, now()); onChanged() }
+    // ---- song builder: layers and the clips on them ------------------------------------------------------------
+
+    private val song get() = db.song()
+
+    fun songTracks(ideaId: String) = song.tracks(ideaId)
+    fun songClips(ideaId: String) = song.clips(ideaId)
+
+    private suspend fun songChanged(ideaId: String) { ideas.touch(ideaId, now()); onChanged() }
+
+    suspend fun addSongTrack(ideaId: String, name: String, colorIndex: Int? = null): String {
+        val id = newId()
+        val order = song.lastOrder(ideaId) + 1
+        song.insertTrack(SongTrackEntity(id, ideaId, name.trim().ifEmpty { "Layer ${order + 1}" }.take(24), colorIndex ?: order, sortOrder = order))
+        songChanged(ideaId)
+        return id
+    }
+
+    suspend fun renameSongTrack(ideaId: String, id: String, name: String) { song.renameTrack(id, name.trim().ifEmpty { "Layer" }.take(24)); songChanged(ideaId) }
+    suspend fun setSongTrackMix(ideaId: String, id: String, volume: Float, muted: Boolean) { song.setTrackMix(id, volume.coerceIn(0f, 1.5f), muted); songChanged(ideaId) }
+    suspend fun deleteSongTrack(ideaId: String, id: String) { song.deleteTrack(id); songChanged(ideaId) }
+
+    suspend fun addSongClip(ideaId: String, trackId: String, takeId: String, startMs: Long): String {
+        val id = newId()
+        song.insertClip(SongClipEntity(id, ideaId, trackId, takeId, startMs.coerceAtLeast(0)))
+        songChanged(ideaId)
+        return id
+    }
+
+    suspend fun saveSongClips(ideaId: String, clips: List<SongClipEntity>) {
+        clips.forEach { song.insertClip(it.copy(startMs = it.startMs.coerceAtLeast(0), srcStartMs = it.srcStartMs.coerceAtLeast(0), volume = it.volume.coerceIn(0f, 1.5f))) }
+        songChanged(ideaId)
+    }
+
+    suspend fun deleteSongClip(ideaId: String, id: String) { song.deleteClip(id); songChanged(ideaId) }
+
+    /** One layer for each take of the session, each with its take placed at the start (or where its timing nudge puts it): a starting point to arrange from. */
+    suspend fun startSongFromTakes(ideaId: String) {
+        val all = takes.listFor(ideaId).sortedBy { it.createdAt }
+        // the layers that are in the mix first, since those are the ones that already go together
+        val ordered = all.filter { it.inMix } + all.filter { !it.inMix }
+        ordered.forEach { take ->
+            val track = addSongTrack(ideaId, take.label)
+            song.insertClip(SongClipEntity(newId(), ideaId, track, take.id, 0))
+        }
+        songChanged(ideaId)
+    }
+
+    suspend fun setTakeFx(takeId: String, bass: Int, treble: Int, reverb: Int) {
+        takes.setFx(takeId, bass.coerceIn(-12, 12), treble.coerceIn(-12, 12), reverb.coerceIn(0, 100))
+        onChanged()
+    }
+
     suspend fun setTakeMix(takeId: String, volume: Float, pan: Float, inMix: Boolean, offsetMs: Int) {
         takes.setMix(takeId, volume.coerceIn(0f, 1.5f), pan.coerceIn(-1f, 1f), inMix, offsetMs.coerceIn(-2000, 2000))
         touchOwner(takeId)

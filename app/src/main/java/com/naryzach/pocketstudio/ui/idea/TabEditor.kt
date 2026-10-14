@@ -57,6 +57,7 @@ import androidx.compose.ui.unit.sp
 import com.naryzach.pocketstudio.music.TabBar
 import com.naryzach.pocketstudio.music.TabDoc
 import com.naryzach.pocketstudio.music.TabInput
+import com.naryzach.pocketstudio.music.TabPosition
 
 private data class TabSel(val section: Int, val bar: Int, val string: Int, val step: Int)
 
@@ -72,10 +73,14 @@ fun TabBarGrid(
     selected: Pair<Int, Int>? = null,
     onSelect: ((string: Int, step: Int) -> Unit)? = null,
     base: Color = MaterialTheme.colorScheme.surfaceContainerLowest,
+    /** The (step, how far through the bar 0..1) being played right now, drawn as a shaded column with a line moving across it. */
+    playing: Pair<Int, Float>? = null,
 ) {
     val line = MaterialTheme.colorScheme.outline
     val selectedBg = MaterialTheme.colorScheme.primaryContainer
     val beatBg = MaterialTheme.colorScheme.surfaceContainerLow
+    val playBg = MaterialTheme.colorScheme.tertiaryContainer
+    val playLine = MaterialTheme.colorScheme.tertiary
     // the steps share the width the bar has, within reason: a bar of 16 steps scrolls sideways instead of getting tiny
     BoxWithConstraints(modifier.fillMaxWidth()) {
     val cellW = ((maxWidth - 24.dp) / bar.steps).coerceIn(MIN_CELL_W, MAX_CELL_W)
@@ -88,6 +93,7 @@ fun TabBarGrid(
                 )
             }
         }
+        Box {
         Column {
             for (s in 0 until TabBar.STRINGS) {
                 Row {
@@ -95,6 +101,7 @@ fun TabBarGrid(
                         val isSelected = selected == (s to step)
                         val bg = when {
                             isSelected -> selectedBg
+                            playing?.first == step -> playBg
                             (step / 2) % 2 == 0 -> beatBg
                             else -> base
                         }
@@ -117,6 +124,13 @@ fun TabBarGrid(
                     }
                 }
             }
+        }
+        if (playing != null) {
+            Canvas(Modifier.matchParentSize()) {
+                val x = (playing.second * bar.steps * cellW.toPx()).coerceIn(0f, size.width)
+                drawLine(playLine, Offset(x, 0f), Offset(x, size.height), 2.5.dp.toPx())
+            }
+        }
         }
         // closing bar line
         Box(Modifier.size(width = 2.dp, height = CELL_H * TabBar.STRINGS).background(line))
@@ -144,6 +158,8 @@ fun TabEditor(
     onChange: (TabDoc) -> Unit,
     onShareText: (String) -> Unit,
     modifier: Modifier = Modifier,
+    /** Where the tab is being played, if it is: the editor shows that part and bar and moves the line along. */
+    playhead: TabPosition? = null,
 ) {
     var section by remember { mutableStateOf(0) }
     var sel by remember { mutableStateOf<TabSel?>(null) }
@@ -156,6 +172,16 @@ fun TabEditor(
 
     val current = section.coerceIn(0, doc.sections.lastIndex)
     val bars = doc.sections[current].bars
+
+    // follow the music: show the part being played, and bring its bar into view
+    LaunchedEffect(playhead?.section, playhead?.bar) {
+        val p = playhead ?: return@LaunchedEffect
+        if (p.section in doc.sections.indices) {
+            if (section != p.section) { section = p.section; sel = null }
+            val visible = listState.layoutInfo.visibleItemsInfo.any { it.index == p.bar }
+            if (!visible) listState.animateScrollToItem(p.bar)
+        }
+    }
 
     // keep the bar being edited on screen when the arrows carry the selection into the next one
     LaunchedEffect(sel?.bar) {
@@ -218,6 +244,7 @@ fun TabEditor(
                 BarCard(
                     number = index + 1, bar = bar,
                     selected = sel?.takeIf { it.section == current && it.bar == index }?.let { it.string to it.step },
+                    playing = playhead?.takeIf { it.section == current && it.bar == index }?.let { it.step to it.fraction },
                     onSelect = { string, step -> sel = TabSel(current, index, string, step) },
                     onInsertAfter = { onChange(doc.addBar(current, index)) },
                     onDuplicate = { onChange(doc.duplicateBar(current, index)) },
@@ -260,6 +287,7 @@ private fun BarCard(
     number: Int,
     bar: TabBar,
     selected: Pair<Int, Int>?,
+    playing: Pair<Int, Float>?,
     onSelect: (Int, Int) -> Unit,
     onInsertAfter: () -> Unit,
     onDuplicate: () -> Unit,
@@ -279,7 +307,7 @@ private fun BarCard(
             }
         }
         Surface(shape = RoundedCornerShape(10.dp), color = MaterialTheme.colorScheme.surfaceContainerLowest) {
-            TabBarGrid(bar, Modifier.padding(vertical = 6.dp), selected, onSelect)
+            TabBarGrid(bar, Modifier.padding(vertical = 6.dp), selected, onSelect, playing = playing)
         }
     }
 }

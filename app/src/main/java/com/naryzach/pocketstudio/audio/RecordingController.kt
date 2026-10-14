@@ -76,7 +76,7 @@ class RecordingController(
         if (ideaId != null && backingTakeIds.isNotEmpty()) {
             _session.value = RecSession(phase = RecPhase.PREPARING, ideaId = ideaId, backingCount = backingTakeIds.size)
             scope.launch {
-                val rendered = mix.render(ideaId, backingTakeIds, withReverb = false, name = "backing")
+                val rendered = mix.render(ideaId, backingTakeIds, withSettings = false, name = "backing")
                 if (myToken != token) return@launch // cancelled while preparing
                 if (rendered == null) {
                     RecordingService.stop(context)

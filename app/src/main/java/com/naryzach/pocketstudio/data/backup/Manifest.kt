@@ -40,6 +40,24 @@ data class IdeaDto(
     // added in app version 0.3
     val chordSet: String = "",
     val score: String = "",
+    // added in app version 0.4
+    val mixMaster: Int = 100,
+    val mixBass: Int = 0,
+    val mixTreble: Int = 0,
+    // added with database version 5: the song builder's layers and clips
+    val songTracks: List<SongTrackDto> = emptyList(),
+    val songClips: List<SongClipDto> = emptyList(),
+)
+
+@Serializable
+data class SongTrackDto(
+    val id: String, val name: String, val colorIndex: Int = 0, val volume: Float = 1f, val muted: Boolean = false, val sortOrder: Int = 0,
+)
+
+@Serializable
+data class SongClipDto(
+    val id: String, val trackId: String, val takeId: String, val startMs: Long,
+    val srcStartMs: Long = 0, val srcEndMs: Long = 0, val volume: Float = 1f,
 )
 
 @Serializable
@@ -64,6 +82,10 @@ data class TakeDto(
     val pan: Float = 0f,
     val inMix: Boolean = false,
     val offsetMs: Int = 0,
+    // each take's own tone and reverb, added with database version 5
+    val bass: Int = 0,
+    val treble: Int = 0,
+    val reverb: Int = 0,
 )
 
 @Serializable
@@ -82,8 +104,12 @@ object ManifestCodec {
         tags: Map<String, List<String>>,
         now: Long,
         customChords: List<com.naryzach.pocketstudio.data.db.CustomChordEntity> = emptyList(),
+        songTracks: List<com.naryzach.pocketstudio.data.db.SongTrackEntity> = emptyList(),
+        songClips: List<com.naryzach.pocketstudio.data.db.SongClipEntity> = emptyList(),
     ): LibraryManifest {
         val markersByTake = markers.groupBy { it.takeId }
+        val tracksByIdea = songTracks.groupBy { it.ideaId }
+        val clipsByIdea = songClips.groupBy { it.ideaId }
         val takesByIdea = takes.groupBy { it.ideaId }
         return LibraryManifest(
             exportedAt = now,
@@ -94,12 +120,16 @@ object ManifestCodec {
                     favorite = i.favorite, createdAt = i.createdAt, updatedAt = i.updatedAt, deletedAt = i.deletedAt,
                     tags = tags[i.id].orEmpty().sorted(),
                     capo = i.capo, tab = i.tabJson, reverb = i.reverb, chordSet = i.chordSet, score = i.scoreJson,
+                    mixMaster = i.mixMaster, mixBass = i.mixBass, mixTreble = i.mixTreble,
+                    songTracks = tracksByIdea[i.id].orEmpty().sortedBy { it.sortOrder }.map { SongTrackDto(it.id, it.name, it.colorIndex, it.volume, it.muted, it.sortOrder) },
+                    songClips = clipsByIdea[i.id].orEmpty().sortedBy { it.startMs }.map { SongClipDto(it.id, it.trackId, it.takeId, it.startMs, it.srcStartMs, it.srcEndMs, it.volume) },
                     takes = takesByIdea[i.id].orEmpty().sortedBy { it.createdAt }.map { t ->
                         TakeDto(
                             id = t.id, fileName = t.fileName, label = t.label, note = t.note, durationMs = t.durationMs,
                             sizeBytes = t.sizeBytes, sampleRate = t.sampleRate, channels = t.channels, peaks = t.peaks,
                             clipped = t.clipped, createdAt = t.createdAt,
                             volume = t.volume, pan = t.pan, inMix = t.inMix, offsetMs = t.offsetMs,
+                            bass = t.bass, treble = t.treble, reverb = t.reverb,
                             markers = markersByTake[t.id].orEmpty().sortedBy { it.positionMs }.map { MarkerDto(it.id, it.positionMs, it.label) },
                         )
                     },

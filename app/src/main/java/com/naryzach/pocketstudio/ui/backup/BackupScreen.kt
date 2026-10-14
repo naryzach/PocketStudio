@@ -261,7 +261,7 @@ fun BackupScreen(onBack: () -> Unit) {
             title = { Text("Trust this server?") },
             text = {
                 Text(
-                    "This server uses a certificate that Android doesn't recognise, which is normal for a NAS at home. If its fingerprint matches what your NAS shows for its certificate, trusting it is safe.\n\n$fingerprint",
+                    "This server uses a certificate that Android doesn't recognize, which is normal for a NAS at home. If its fingerprint matches what your NAS shows for its certificate, trusting it is safe.\n\n$fingerprint",
                 )
             },
             confirmButton = { TextButton(onClick = { vm.trustCertificate(fingerprint) }) { Text("Trust it") } },

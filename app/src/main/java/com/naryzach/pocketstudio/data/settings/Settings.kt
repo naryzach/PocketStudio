@@ -67,6 +67,10 @@ data class AppSettings(
     val latencyMs: Int = 0,
     /** The tuner's chosen tuning (a preset's id or one of [customTunings]). */
     val tuningId: String = "guitar-standard",
+    /** What the on-screen keys, and sheet music played back, sound like. */
+    val keySound: com.naryzach.pocketstudio.audio.KeySound = com.naryzach.pocketstudio.audio.KeySound.GRAND,
+    /** Light up the keys of the notes the sheet music or tab is playing. */
+    val showNotesOnKeys: Boolean = true,
     val customTunings: List<com.naryzach.pocketstudio.music.CustomTuning> = emptyList(),
     val autoBackup: AutoBackup = AutoBackup.OFF,
     val wifiOnly: Boolean = true,

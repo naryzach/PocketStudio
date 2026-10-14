@@ -32,6 +32,11 @@ data class IdeaEntity(
     @ColumnInfo(defaultValue = "''") val chordSet: String = "",
     /** The piano score as JSON (see [com.naryzach.pocketstudio.music.ScoreCodec]); empty when there is none. */
     @ColumnInfo(defaultValue = "''") val scoreJson: String = "",
+    /** Mix: master level in percent (100 = as mixed). */
+    @ColumnInfo(defaultValue = "100") val mixMaster: Int = 100,
+    /** Mix: bass and treble in dB, -12..12 (0 = flat). */
+    @ColumnInfo(defaultValue = "0") val mixBass: Int = 0,
+    @ColumnInfo(defaultValue = "0") val mixTreble: Int = 0,
 )
 
 /** A chord diagram the person made or changed. Several can share a name; they are offered before the built-in fingerings. */
@@ -74,6 +79,10 @@ data class TakeEntity(
     @ColumnInfo(defaultValue = "0") val inMix: Boolean = false,
     /** Mixer: shifts the take against the others. Negative = earlier. Fixes the delay between hearing a backing and recording over it. */
     @ColumnInfo(defaultValue = "0") val offsetMs: Int = 0,
+    /** Mixer: this take's own bass and treble in dB (-12..12), and its own reverb (0..100). */
+    @ColumnInfo(defaultValue = "0") val bass: Int = 0,
+    @ColumnInfo(defaultValue = "0") val treble: Int = 0,
+    @ColumnInfo(defaultValue = "0") val reverb: Int = 0,
 )
 
 /** A named point in a take ("verse starts", "fix this bit"). */
@@ -119,3 +128,44 @@ data class IdeaRow(
 data class TagCount(val tag: String, val count: Int)
 
 data class StorageTotals(val count: Int, val bytes: Long)
+
+/** One layer of a song arrangement (Vocals, Guitar, ...): clips of the session's takes are placed along its timeline. */
+@Entity(
+    tableName = "song_tracks",
+    foreignKeys = [ForeignKey(IdeaEntity::class, parentColumns = ["id"], childColumns = ["ideaId"], onDelete = ForeignKey.CASCADE)],
+    indices = [Index("ideaId")],
+)
+data class SongTrackEntity(
+    @PrimaryKey val id: String,
+    val ideaId: String,
+    val name: String,
+    /** Which of the app's layer colors to draw it in. */
+    @ColumnInfo(defaultValue = "0") val colorIndex: Int = 0,
+    /** How loud the whole layer is in the song (1.0 = as recorded). */
+    @ColumnInfo(defaultValue = "1.0") val volume: Float = 1f,
+    @ColumnInfo(defaultValue = "0") val muted: Boolean = false,
+    /** Top to bottom. */
+    @ColumnInfo(defaultValue = "0") val sortOrder: Int = 0,
+)
+
+/** A take (or a part of one) placed on a layer of the song, starting [startMs] into the song. */
+@Entity(
+    tableName = "song_clips",
+    foreignKeys = [
+        ForeignKey(SongTrackEntity::class, parentColumns = ["id"], childColumns = ["trackId"], onDelete = ForeignKey.CASCADE),
+        ForeignKey(TakeEntity::class, parentColumns = ["id"], childColumns = ["takeId"], onDelete = ForeignKey.CASCADE),
+    ],
+    indices = [Index("ideaId"), Index("trackId"), Index("takeId")],
+)
+data class SongClipEntity(
+    @PrimaryKey val id: String,
+    val ideaId: String,
+    val trackId: String,
+    val takeId: String,
+    /** Where on the song's timeline the clip starts. */
+    val startMs: Long,
+    /** The part of the take that plays: from [srcStartMs] to [srcEndMs] (0 = to the end of the take). */
+    @ColumnInfo(defaultValue = "0") val srcStartMs: Long = 0,
+    @ColumnInfo(defaultValue = "0") val srcEndMs: Long = 0,
+    @ColumnInfo(defaultValue = "1.0") val volume: Float = 1f,
+)

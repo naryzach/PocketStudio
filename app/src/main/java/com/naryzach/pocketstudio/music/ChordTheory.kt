@@ -56,7 +56,17 @@ object ChordTheory {
     fun identify(frets: IntArray, tuning: IntArray = STANDARD_MIDI): String? {
         val played = frets.indices.filter { frets[it] >= 0 && it < tuning.size }
         if (played.size < 2) return null
-        val notes = played.map { Math.floorMod(tuning[it] + frets[it], 12) }
+        return nameOf(played.map { Math.floorMod(tuning[it] + frets[it], 12) })
+    }
+
+    /** Names the chord made by sounding the MIDI notes [midis] together (in any order), or null when it isn't one the app knows. */
+    fun identifyMidi(midis: Collection<Int>): String? {
+        if (midis.size < 2) return null
+        return nameOf(midis.sorted().map { Math.floorMod(it, 12) })
+    }
+
+    /** [notes] are pitch classes 0..11, lowest sounding note first. */
+    private fun nameOf(notes: List<Int>): String? {
         val set = notes.toSet()
         val bass = notes.first() // the first played string is the lowest, as the strings run low to high
 

@@ -54,6 +54,7 @@ import androidx.compose.material3.DropdownMenu
 import androidx.compose.material3.DropdownMenuItem
 import androidx.compose.material3.ExperimentalMaterial3Api
 import androidx.compose.material3.FilledIconButton
+import androidx.compose.material3.FilledTonalIconButton
 import androidx.compose.material3.FilterChip
 import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
@@ -100,6 +101,8 @@ import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import com.naryzach.pocketstudio.audio.PlayerState
 import com.naryzach.pocketstudio.audio.Peaks
 import com.naryzach.pocketstudio.data.Exported
+import com.naryzach.pocketstudio.data.NotationKind
+import com.naryzach.pocketstudio.music.NotationPlayback
 import com.naryzach.pocketstudio.data.db.MarkerEntity
 import com.naryzach.pocketstudio.data.db.TakeEntity
 import com.naryzach.pocketstudio.music.Chords
@@ -107,6 +110,7 @@ import com.naryzach.pocketstudio.music.Score
 import com.naryzach.pocketstudio.music.ScoreCodec
 import com.naryzach.pocketstudio.music.TabCodec
 import com.naryzach.pocketstudio.music.TabDoc
+import com.naryzach.pocketstudio.music.TabPosition
 import com.naryzach.pocketstudio.ui.components.Collapsible
 import com.naryzach.pocketstudio.ui.components.EmptyState
 import com.naryzach.pocketstudio.ui.components.Waveform
@@ -227,7 +231,15 @@ fun IdeaScreen(ideaId: String, onBack: () -> Unit, onRecord: (String) -> Unit, o
             }
             TabRow(selectedTabIndex = tab) {
                 listOf("Takes", "Lyrics", "Music", "Notes").forEachIndexed { i, label ->
-                    Tab(selected = tab == i, onClick = { tab = i }, text = { Text(if (i == 0 && takes.isNotEmpty()) "Takes (${takes.size})" else label) })
+                    // the content form of Tab has no side padding, so "Takes (12)" stays on one line even on a narrow phone
+                    Tab(selected = tab == i, onClick = { tab = i }, modifier = Modifier.height(48.dp)) {
+                        Text(
+                            if (i == 0 && takes.isNotEmpty()) "Takes (${takes.size})" else label,
+                            maxLines = 1, softWrap = false, overflow = TextOverflow.Clip,
+                            style = MaterialTheme.typography.titleSmall,
+                            color = if (tab == i) MaterialTheme.colorScheme.primary else MaterialTheme.colorScheme.onSurfaceVariant,
+                        )
+                    }
                 }
             }
             Box(Modifier.weight(1f).fillMaxWidth()) {
@@ -268,6 +280,14 @@ fun IdeaScreen(ideaId: String, onBack: () -> Unit, onRecord: (String) -> Unit, o
                         score = score,
                         onScore = { score = it; vm.onScore(ScoreCodec.encode(it)) },
                         onShareScore = { perLine, pdf -> score?.let { vm.exportScore(it, perLine, pdf, ::share) } },
+                        playing = { kind -> player.playing && player.takeId == vm.notationPlayerId(kind) },
+                        onPlay = vm::playNotation,
+                        playhead = score?.let { s ->
+                            if (player.takeId == vm.notationPlayerId(NotationKind.SCORE) && (player.playing || player.positionMs > 0)) NotationPlayback.scorePosition(s, vm.tempo(), player.positionMs) else null
+                        },
+                        tabPlayhead = tabDoc?.let { d ->
+                            if (player.takeId == vm.notationPlayerId(NotationKind.TAB) && (player.playing || player.positionMs > 0)) NotationPlayback.tabPosition(d, vm.tempo(), player.positionMs) else null
+                        },
                     )
                     else -> TextTab(
                         value = notes, hint = "Gear settings, ideas to try, who to send it to...",
@@ -380,7 +400,7 @@ private fun TextTab(value: TextFieldValue?, hint: String, onChange: (TextFieldVa
 
 /** The Tab tab: a button to start one, or the editor. */
 @Composable
-private fun TabTab(doc: TabDoc?, onChange: (TabDoc) -> Unit, onShareText: (String) -> Unit) {
+private fun TabTab(doc: TabDoc?, onChange: (TabDoc) -> Unit, onShareText: (String) -> Unit, playhead: TabPosition? = null) {
     if (doc == null) {
         EmptyState(
             title = "No tab yet",
@@ -388,7 +408,7 @@ private fun TabTab(doc: TabDoc?, onChange: (TabDoc) -> Unit, onShareText: (Strin
             action = { Button(onClick = { onChange(TabDoc.blank()) }) { Text("Start a tab") } },
         )
     } else {
-        TabEditor(doc = doc, onChange = onChange, onShareText = onShareText)
+        TabEditor(doc = doc, onChange = onChange, onShareText = onShareText, playhead = playhead)
     }
 }
 
@@ -401,6 +421,10 @@ private fun MusicTab(
     score: Score?,
     onScore: (Score) -> Unit,
     onShareScore: (Int, Boolean) -> Unit,
+    playing: (NotationKind) -> Boolean,
+    onPlay: (NotationKind) -> Unit,
+    playhead: Pair<Int, Int>?,
+    tabPlayhead: TabPosition?,
 ) {
     var chosen by rememberSaveable { mutableStateOf(-1) }
     val automatic = if (tabDoc != null && !tabDoc.isEmpty) 0 else if (score != null && !score.isEmpty) 1 else 0
@@ -409,10 +433,20 @@ private fun MusicTab(
         Row(Modifier.padding(horizontal = 16.dp, vertical = 4.dp), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
             FilterChip(selected = shown == 0, onClick = { chosen = 0 }, label = { Text("Guitar tab") })
             FilterChip(selected = shown == 1, onClick = { chosen = 1 }, label = { Text("Piano") })
+            androidx.compose.foundation.layout.Spacer(Modifier.weight(1f))
+            // hear what is written, in the corner
+            val kind = if (shown == 0) NotationKind.TAB else NotationKind.SCORE
+            val written = if (shown == 0) tabDoc?.isEmpty == false else score?.isEmpty == false
+            if (written) {
+                val on = playing(kind)
+                FilledTonalIconButton(onClick = { onPlay(kind) }, modifier = Modifier.size(40.dp)) {
+                    Icon(if (on) Icons.Filled.Pause else Icons.Filled.PlayArrow, if (on) "Pause" else if (shown == 0) "Play the tab" else "Play the sheet music")
+                }
+            }
         }
         Box(Modifier.weight(1f).fillMaxWidth()) {
             if (shown == 0) {
-                TabTab(doc = tabDoc, onChange = onTab, onShareText = onShareTabText)
+                TabTab(doc = tabDoc, onChange = onTab, onShareText = onShareTabText, playhead = tabPlayhead)
             } else if (score == null) {
                 EmptyState(
                     title = "No sheet music yet",
@@ -420,7 +454,7 @@ private fun MusicTab(
                     action = { Button(onClick = { onScore(Score.blank()) }) { Text("Start a score") } },
                 )
             } else {
-                ScoreEditor(score = score, onChange = onScore, onShare = onShareScore, modifier = Modifier.fillMaxSize())
+                ScoreEditor(score = score, onChange = onScore, onShare = onShareScore, modifier = Modifier.fillMaxSize(), playhead = playhead)
             }
         }
     }

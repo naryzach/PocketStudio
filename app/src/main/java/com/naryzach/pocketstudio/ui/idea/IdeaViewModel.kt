@@ -10,6 +10,8 @@ import com.naryzach.pocketstudio.audio.Peaks
 import com.naryzach.pocketstudio.audio.PlayerState
 import com.naryzach.pocketstudio.audio.Wav
 import com.naryzach.pocketstudio.data.Exported
+import com.naryzach.pocketstudio.data.NotationKind
+import com.naryzach.pocketstudio.data.NotationRequest
 import com.naryzach.pocketstudio.data.db.IdeaEntity
 import com.naryzach.pocketstudio.data.db.MarkerEntity
 import com.naryzach.pocketstudio.data.db.TakeEntity
@@ -108,17 +110,34 @@ class IdeaViewModel(private val c: AppContainer, val ideaId: String) : ViewModel
 
     // ---- playback ----------------------------------------------------------------------------------------------
 
-    fun togglePlay(take: TakeEntity) { c.player.toggle(take.id, c.repo.audioFile(take), take.durationMs) }
+    /** What to play for [take]: the file as recorded, or a copy with its own bass, treble and reverb when it has any. */
+    private suspend fun playable(take: TakeEntity): Pair<java.io.File, Long> {
+        val fx = c.mix.renderTakeFx(take)
+        return if (fx != null) fx.file to fx.durationMs else c.repo.audioFile(take) to take.durationMs
+    }
+
+    /** Loads [take] unless it already is, then runs [then]. */
+    private fun withLoaded(take: TakeEntity, then: () -> Unit) {
+        if (player.value.takeId == take.id) { then(); return }
+        viewModelScope.launch {
+            val (file, duration) = playable(take)
+            c.player.toggle(take.id, file, duration)
+            then()
+        }
+    }
+
+    fun togglePlay(take: TakeEntity) {
+        if (player.value.takeId == take.id) c.player.toggle(take.id, c.repo.audioFile(take), take.durationMs) // already loaded: just pause or resume
+        else viewModelScope.launch { val (file, duration) = playable(take); c.player.toggle(take.id, file, duration) }
+    }
 
     /** Seeks within [take], starting it first when something else (or nothing) is loaded. */
     fun seekFraction(take: TakeEntity, fraction: Float) {
-        if (player.value.takeId != take.id) c.player.toggle(take.id, c.repo.audioFile(take), take.durationMs)
-        c.player.seekTo((fraction * player.value.durationMs.coerceAtLeast(take.durationMs)).toLong())
+        withLoaded(take) { c.player.seekTo((fraction * player.value.durationMs.coerceAtLeast(take.durationMs)).toLong()) }
     }
 
     fun seekTo(take: TakeEntity, ms: Long) {
-        if (player.value.takeId != take.id) c.player.toggle(take.id, c.repo.audioFile(take), take.durationMs)
-        c.player.seekTo(ms)
+        withLoaded(take) { c.player.seekTo(ms) }
     }
 
     fun setSpeed(speed: Float) = c.player.setSpeed(speed)
@@ -163,8 +182,25 @@ class IdeaViewModel(private val c: AppContainer, val ideaId: String) : ViewModel
     val mixUi = MutableStateFlow(MixUi())
     val mixPlayerId get() = "mix:$ideaId"
 
+    /** Whether the sheet music or tab plays along with the layers in the mix, and how loud. Not kept: it is a way of listening. */
+    val notationChoice = MutableStateFlow(NotationKind.OFF)
+    val notationVolume = MutableStateFlow(0.7f)
+
+    fun setNotation(kind: NotationKind) { notationChoice.value = kind }
+    fun setNotationVolume(v: Float) { notationVolume.value = v.coerceIn(0f, 1.5f) }
+
+    /** The tempo the written music is played at: the session's, or the one the click uses when none is set. */
+    fun tempo(): Int = idea.value?.bpm?.takeIf { it > 0 } ?: c.settings.current.bpm
+
+    fun setMixTone(master: Int, bass: Int, treble: Int) { viewModelScope.launch { c.repo.setMixTone(ideaId, master, bass, treble) } }
+
     fun setTakeMix(take: TakeEntity, volume: Float, pan: Float, inMix: Boolean, offsetMs: Int) {
         viewModelScope.launch { c.repo.setTakeMix(take.id, volume, pan, inMix, offsetMs) }
+    }
+
+    /** This take's own bass, treble and reverb. What is loaded for it is let go, so the next play uses the new sound. */
+    fun setTakeFx(take: TakeEntity, bass: Int, treble: Int, reverb: Int) {
+        viewModelScope.launch { c.player.releaseIf(take.id); c.repo.setTakeFx(take.id, bass, treble, reverb) }
     }
 
     fun setReverb(percent: Int) { viewModelScope.launch { c.repo.setReverb(ideaId, percent) } }
@@ -187,7 +223,9 @@ class IdeaViewModel(private val c: AppContainer, val ideaId: String) : ViewModel
 
     private suspend fun renderMix(): com.naryzach.pocketstudio.data.RenderedMix? {
         mixUi.value = mixUi.value.copy(rendering = true)
-        val rendered = c.mix.render(ideaId, null, withReverb = true, name = "mix")
+        val kind = notationChoice.value
+        val request = if (kind == NotationKind.OFF) null else NotationRequest(kind, notationVolume.value, tempo())
+        val rendered = c.mix.render(ideaId, null, withSettings = true, name = "mix", withNotation = request)
         if (rendered == null) {
             mixUi.value = mixUi.value.copy(rendering = false)
             message.value = "Switch \"In mix\" on for the takes that should play together."
@@ -199,6 +237,21 @@ class IdeaViewModel(private val c: AppContainer, val ideaId: String) : ViewModel
         } else mixUi.value.peaks
         mixUi.value = MixUi(peaks, rendered.durationMs, rendering = false)
         return rendered
+    }
+
+    fun notationPlayerId(kind: NotationKind) = "notation:$ideaId:${kind.name}"
+    private var lastNotationFile: String? = null
+
+    /** Plays (or pauses) the sheet music or the tab on its own, so you can hear what is written. */
+    fun playNotation(kind: NotationKind) {
+        viewModelScope.launch {
+            val current = idea.value ?: return@launch
+            val file = c.notation.render(current, kind, tempo())
+            if (file == null) { message.value = "There is nothing written down to play yet."; return@launch }
+            val id = notationPlayerId(kind)
+            if (lastNotationFile != file.name) { c.player.releaseIf(id); lastNotationFile = file.name } // the music changed since it was last loaded
+            c.player.toggle(id, file, Wav.info(file)?.durationMs ?: 0L)
+        }
     }
 
     /** Keeps the rendered mix as a take of its own, so it can be shared, backed up, or layered over again. */
@@ -298,8 +351,10 @@ class IdeaViewModel(private val c: AppContainer, val ideaId: String) : ViewModel
         // whenever what goes into the mix changes (a layer, its level, its timing, the reverb), the picture of the old render is wrong.
         // This sits last so every property it touches has been set up by the time it starts.
         viewModelScope.launch {
-            combine(takes, idea.map { it?.reverb }.distinctUntilChanged()) { list, reverb ->
-                list.filter { it.inMix }.joinToString("|") { "${it.id}:${it.volume}:${it.pan}:${it.offsetMs}" } + "|r$reverb"
+            val ideaPart = idea.map { i -> i?.let { "${it.reverb},${it.mixMaster},${it.mixBass},${it.mixTreble},${it.bpm},${it.scoreJson.hashCode()},${it.tabJson.hashCode()}" } }
+            val settings = combine(ideaPart, c.settings.state.map { it.keySound }) { a, sound -> "$a,$sound" }.distinctUntilChanged()
+            combine(takes, settings, notationChoice, notationVolume) { list, extra, kind, volume ->
+                list.filter { it.inMix }.joinToString("|") { "${it.id}:${it.volume}:${it.pan}:${it.offsetMs}:${it.bass},${it.treble},${it.reverb}" } + "|$extra|$kind|$volume"
             }.distinctUntilChanged().drop(1).collect {
                 mixUi.value = MixUi()
                 c.player.releaseIf(mixPlayerId)

@@ -28,6 +28,8 @@ import com.naryzach.pocketstudio.data.db.CustomChordEntity
 import com.naryzach.pocketstudio.data.db.IdeaEntity
 import com.naryzach.pocketstudio.data.db.IdeaTagEntity
 import com.naryzach.pocketstudio.data.db.MarkerEntity
+import com.naryzach.pocketstudio.data.db.SongClipEntity
+import com.naryzach.pocketstudio.data.db.SongTrackEntity
 import com.naryzach.pocketstudio.data.db.TakeEntity
 import com.naryzach.pocketstudio.data.settings.AppSettings
 import com.naryzach.pocketstudio.data.settings.AutoBackup
@@ -208,6 +210,8 @@ class SyncManager(
             tags = db.tags().all().groupBy({ it.ideaId }, { it.tag }),
             now = System.currentTimeMillis(),
             customChords = db.chords().all(),
+            songTracks = db.song().allTracks(),
+            songClips = db.song().allClips(),
         )
     }
 
@@ -278,6 +282,7 @@ class SyncManager(
                             IdeaEntity(
                                 i.id, i.title, i.lyrics, i.notes, i.bpm, i.musicalKey, i.favorite, i.createdAt, i.updatedAt, i.deletedAt,
                                 capo = i.capo, tabJson = i.tab, reverb = i.reverb, chordSet = i.chordSet, scoreJson = i.score,
+                                mixMaster = i.mixMaster, mixBass = i.mixBass, mixTreble = i.mixTreble,
                             )
                         )
                         i.tags.forEach { db.tags().insert(IdeaTagEntity(i.id, it)) }
@@ -289,10 +294,23 @@ class SyncManager(
                             TakeEntity(
                                 t.id, i.id, t.fileName, t.label, t.note, t.durationMs, t.sizeBytes, t.sampleRate, t.channels, t.peaks, t.clipped, t.createdAt,
                                 volume = t.volume, pan = t.pan, inMix = t.inMix, offsetMs = t.offsetMs,
+                                bass = t.bass, treble = t.treble, reverb = t.reverb,
                             )
                         )
                         t.markers.forEach { db.markers().insert(MarkerEntity(it.id, t.id, it.positionMs, it.label)) }
                         takesAdded++
+                    }
+                    // the song builder's layers and clips: only the ones that are missing (a clip needs its take to be here)
+                    val haveTracks = db.song().tracksNow(i.id).map { it.id }.toHashSet()
+                    for (st in i.songTracks) {
+                        if (st.id !in haveTracks) db.song().insertTrack(SongTrackEntity(st.id, i.id, st.name, st.colorIndex, st.volume, st.muted, st.sortOrder))
+                    }
+                    val haveClips = db.song().clipsNow(i.id).map { it.id }.toHashSet()
+                    val haveTakeIds = db.takes().listFor(i.id).map { it.id }.toHashSet()
+                    for (sc in i.songClips) {
+                        if (sc.id !in haveClips && sc.takeId in haveTakeIds && (sc.trackId in haveTracks || i.songTracks.any { it.id == sc.trackId })) {
+                            db.song().insertClip(SongClipEntity(sc.id, i.id, sc.trackId, sc.takeId, sc.startMs, sc.srcStartMs, sc.srcEndMs, sc.volume))
+                        }
                     }
                 }
             }
