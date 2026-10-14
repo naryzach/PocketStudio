@@ -268,13 +268,23 @@ class SyncManager(
                 val haveTakes = db.takes().all().map { it.id }.toHashSet()
                 for (i in manifest.ideas) {
                     if (i.id !in haveIdeas) {
-                        db.ideas().insert(IdeaEntity(i.id, i.title, i.lyrics, i.notes, i.bpm, i.musicalKey, i.favorite, i.createdAt, i.updatedAt, i.deletedAt))
+                        db.ideas().insert(
+                            IdeaEntity(
+                                i.id, i.title, i.lyrics, i.notes, i.bpm, i.musicalKey, i.favorite, i.createdAt, i.updatedAt, i.deletedAt,
+                                capo = i.capo, tabJson = i.tab, reverb = i.reverb,
+                            )
+                        )
                         i.tags.forEach { db.tags().insert(IdeaTagEntity(i.id, it)) }
                         ideasAdded++
                     }
                     for (t in i.takes) {
                         if (t.id in haveTakes) continue
-                        db.takes().insert(TakeEntity(t.id, i.id, t.fileName, t.label, t.note, t.durationMs, t.sizeBytes, t.sampleRate, t.channels, t.peaks, t.clipped, t.createdAt))
+                        db.takes().insert(
+                            TakeEntity(
+                                t.id, i.id, t.fileName, t.label, t.note, t.durationMs, t.sizeBytes, t.sampleRate, t.channels, t.peaks, t.clipped, t.createdAt,
+                                volume = t.volume, pan = t.pan, inMix = t.inMix, offsetMs = t.offsetMs,
+                            )
+                        )
                         t.markers.forEach { db.markers().insert(MarkerEntity(it.id, t.id, it.positionMs, it.label)) }
                         takesAdded++
                     }

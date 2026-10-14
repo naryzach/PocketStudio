@@ -31,6 +31,10 @@ data class IdeaDto(
     val deletedAt: Long? = null,
     val tags: List<String> = emptyList(),
     val takes: List<TakeDto> = emptyList(),
+    // added in app version 0.2: older backups simply lack them
+    val capo: Int = 0,
+    val tab: String = "",
+    val reverb: Int = 0,
 )
 
 @Serializable
@@ -47,6 +51,11 @@ data class TakeDto(
     val clipped: Boolean = false,
     val createdAt: Long,
     val markers: List<MarkerDto> = emptyList(),
+    // mixer settings, added in app version 0.2
+    val volume: Float = 1f,
+    val pan: Float = 0f,
+    val inMix: Boolean = false,
+    val offsetMs: Int = 0,
 )
 
 @Serializable
@@ -74,11 +83,13 @@ object ManifestCodec {
                     id = i.id, title = i.title, lyrics = i.lyrics, notes = i.notes, bpm = i.bpm, musicalKey = i.musicalKey,
                     favorite = i.favorite, createdAt = i.createdAt, updatedAt = i.updatedAt, deletedAt = i.deletedAt,
                     tags = tags[i.id].orEmpty().sorted(),
+                    capo = i.capo, tab = i.tabJson, reverb = i.reverb,
                     takes = takesByIdea[i.id].orEmpty().sortedBy { it.createdAt }.map { t ->
                         TakeDto(
                             id = t.id, fileName = t.fileName, label = t.label, note = t.note, durationMs = t.durationMs,
                             sizeBytes = t.sizeBytes, sampleRate = t.sampleRate, channels = t.channels, peaks = t.peaks,
                             clipped = t.clipped, createdAt = t.createdAt,
+                            volume = t.volume, pan = t.pan, inMix = t.inMix, offsetMs = t.offsetMs,
                             markers = markersByTake[t.id].orEmpty().sortedBy { it.positionMs }.map { MarkerDto(it.id, it.positionMs, it.label) },
                         )
                     },

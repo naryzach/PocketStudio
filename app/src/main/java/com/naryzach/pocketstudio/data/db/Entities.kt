@@ -1,5 +1,6 @@
 package com.naryzach.pocketstudio.data.db
 
+import androidx.room.ColumnInfo
 import androidx.room.Entity
 import androidx.room.ForeignKey
 import androidx.room.Index
@@ -21,6 +22,12 @@ data class IdeaEntity(
     val updatedAt: Long,
     /** Set while the idea is in the trash (epoch millis). */
     val deletedAt: Long?,
+    /** Capo fret (0 = none). The chord view shows the shapes to play with the capo on. */
+    @ColumnInfo(defaultValue = "0") val capo: Int = 0,
+    /** The guitar tab as JSON (see [com.naryzach.pocketstudio.music.TabCodec]); empty when there is none. */
+    @ColumnInfo(defaultValue = "''") val tabJson: String = "",
+    /** One-knob reverb on the mix, 0..100. */
+    @ColumnInfo(defaultValue = "0") val reverb: Int = 0,
 )
 
 @Entity(
@@ -44,6 +51,14 @@ data class TakeEntity(
     /** True when the input hit full scale at some point. */
     val clipped: Boolean,
     val createdAt: Long,
+    /** Mixer: how loud this take is in the idea's mix (1.0 = as recorded). */
+    @ColumnInfo(defaultValue = "1.0") val volume: Float = 1f,
+    /** Mixer: -1 hard left .. 1 hard right. */
+    @ColumnInfo(defaultValue = "0.0") val pan: Float = 0f,
+    /** Whether this take is one of the layers that make up the mix. */
+    @ColumnInfo(defaultValue = "0") val inMix: Boolean = false,
+    /** Mixer: shifts the take against the others. Negative = earlier. Fixes the delay between hearing a backing and recording over it. */
+    @ColumnInfo(defaultValue = "0") val offsetMs: Int = 0,
 )
 
 /** A named point in a take ("verse starts", "fix this bit"). */

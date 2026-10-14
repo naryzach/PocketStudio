@@ -36,6 +36,15 @@ interface IdeaDao {
     @Query("UPDATE ideas SET bpm = :bpm, musicalKey = :key, updatedAt = :now WHERE id = :id")
     suspend fun setMeta(id: String, bpm: Int, key: String, now: Long)
 
+    @Query("UPDATE ideas SET capo = :capo, updatedAt = :now WHERE id = :id")
+    suspend fun setCapo(id: String, capo: Int, now: Long)
+
+    @Query("UPDATE ideas SET tabJson = :tabJson, updatedAt = :now WHERE id = :id")
+    suspend fun setTab(id: String, tabJson: String, now: Long)
+
+    @Query("UPDATE ideas SET reverb = :reverb, updatedAt = :now WHERE id = :id")
+    suspend fun setReverb(id: String, reverb: Int, now: Long)
+
     @Query("UPDATE ideas SET favorite = :favorite, updatedAt = :now WHERE id = :id")
     suspend fun setFavorite(id: String, favorite: Boolean, now: Long)
 
@@ -98,6 +107,12 @@ interface TakeDao {
 
     @Query("UPDATE takes SET note = :note WHERE id = :id")
     suspend fun setNote(id: String, note: String)
+
+    @Query("UPDATE takes SET volume = :volume, pan = :pan, inMix = :inMix, offsetMs = :offsetMs WHERE id = :id")
+    suspend fun setMix(id: String, volume: Float, pan: Float, inMix: Boolean, offsetMs: Int)
+
+    @Query("SELECT * FROM takes WHERE ideaId = :ideaId AND inMix = 1 ORDER BY createdAt")
+    suspend fun mixOf(ideaId: String): List<TakeEntity>
 
     @Query("DELETE FROM takes WHERE id = :id")
     suspend fun delete(id: String)
