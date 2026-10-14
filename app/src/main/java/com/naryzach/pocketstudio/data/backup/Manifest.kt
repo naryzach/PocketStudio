@@ -1,0 +1,89 @@
+package com.naryzach.pocketstudio.data.backup
+
+import com.naryzach.pocketstudio.data.db.IdeaEntity
+import com.naryzach.pocketstudio.data.db.MarkerEntity
+import com.naryzach.pocketstudio.data.db.TakeEntity
+import kotlinx.serialization.Serializable
+import kotlinx.serialization.json.Json
+
+/**
+ * Everything about the library except the audio itself, as plain JSON: readable by a person, and enough to rebuild the
+ * library from a fresh install once the audio files are put back.
+ */
+@Serializable
+data class LibraryManifest(
+    val format: Int = 1,
+    val exportedAt: Long,
+    val ideas: List<IdeaDto>,
+)
+
+@Serializable
+data class IdeaDto(
+    val id: String,
+    val title: String,
+    val lyrics: String = "",
+    val notes: String = "",
+    val bpm: Int = 0,
+    val musicalKey: String = "",
+    val favorite: Boolean = false,
+    val createdAt: Long,
+    val updatedAt: Long,
+    val deletedAt: Long? = null,
+    val tags: List<String> = emptyList(),
+    val takes: List<TakeDto> = emptyList(),
+)
+
+@Serializable
+data class TakeDto(
+    val id: String,
+    val fileName: String,
+    val label: String = "",
+    val note: String = "",
+    val durationMs: Long,
+    val sizeBytes: Long,
+    val sampleRate: Int,
+    val channels: Int,
+    val peaks: String = "",
+    val clipped: Boolean = false,
+    val createdAt: Long,
+    val markers: List<MarkerDto> = emptyList(),
+)
+
+@Serializable
+data class MarkerDto(val id: String, val positionMs: Long, val label: String)
+
+object ManifestCodec {
+    private val json = Json { ignoreUnknownKeys = true; encodeDefaults = true; prettyPrint = true }
+
+    fun encode(manifest: LibraryManifest): String = json.encodeToString(LibraryManifest.serializer(), manifest)
+    fun decode(text: String): LibraryManifest = json.decodeFromString(LibraryManifest.serializer(), text)
+
+    fun build(
+        ideas: List<IdeaEntity>,
+        takes: List<TakeEntity>,
+        markers: List<MarkerEntity>,
+        tags: Map<String, List<String>>,
+        now: Long,
+    ): LibraryManifest {
+        val markersByTake = markers.groupBy { it.takeId }
+        val takesByIdea = takes.groupBy { it.ideaId }
+        return LibraryManifest(
+            exportedAt = now,
+            ideas = ideas.sortedBy { it.createdAt }.map { i ->
+                IdeaDto(
+                    id = i.id, title = i.title, lyrics = i.lyrics, notes = i.notes, bpm = i.bpm, musicalKey = i.musicalKey,
+                    favorite = i.favorite, createdAt = i.createdAt, updatedAt = i.updatedAt, deletedAt = i.deletedAt,
+                    tags = tags[i.id].orEmpty().sorted(),
+                    takes = takesByIdea[i.id].orEmpty().sortedBy { it.createdAt }.map { t ->
+                        TakeDto(
+                            id = t.id, fileName = t.fileName, label = t.label, note = t.note, durationMs = t.durationMs,
+                            sizeBytes = t.sizeBytes, sampleRate = t.sampleRate, channels = t.channels, peaks = t.peaks,
+                            clipped = t.clipped, createdAt = t.createdAt,
+                            markers = markersByTake[t.id].orEmpty().sortedBy { it.positionMs }.map { MarkerDto(it.id, it.positionMs, it.label) },
+                        )
+                    },
+                )
+            },
+        )
+    }
+}

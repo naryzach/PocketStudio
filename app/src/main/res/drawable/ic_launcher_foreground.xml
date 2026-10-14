@@ -1,0 +1,23 @@
+<?xml version="1.0" encoding="utf-8"?>
+<vector xmlns:android="http://schemas.android.com/apk/res/android"
+    android:width="108dp"
+    android:height="108dp"
+    android:viewportWidth="108"
+    android:viewportHeight="108">
+    <!-- microphone capsule -->
+    <path
+        android:fillColor="#FF6B5E"
+        android:pathData="M54,30 a8,8 0 0 1 8,8 v14 a8,8 0 0 1 -16,0 v-14 a8,8 0 0 1 8,-8 z" />
+    <!-- stand arc and foot -->
+    <path
+        android:strokeColor="#FFFFFF"
+        android:strokeWidth="3.2"
+        android:strokeLineCap="round"
+        android:pathData="M42,50 a12,12 0 0 0 24,0 M54,62 v10 M46,72 h16" />
+    <!-- sound waves -->
+    <path
+        android:strokeColor="#7FD6C8"
+        android:strokeWidth="2.6"
+        android:strokeLineCap="round"
+        android:pathData="M33,42 v14 M27,46 v6 M75,42 v14 M81,46 v6" />
+</vector>

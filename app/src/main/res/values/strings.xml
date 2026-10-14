@@ -1,0 +1,5 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <string name="shortcut_record">Quick record</string>
+    <string name="shortcut_record_long">Record a new idea</string>
+</resources>
