@@ -2,8 +2,6 @@
 
 package com.naryzach.pocketstudio.ui.library
 
-import androidx.activity.compose.rememberLauncherForActivityResult
-import androidx.activity.result.contract.ActivityResultContracts
 import androidx.compose.foundation.ExperimentalFoundationApi
 import androidx.compose.foundation.combinedClickable
 import androidx.compose.foundation.layout.Arrangement
@@ -21,10 +19,9 @@ import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.automirrored.filled.ArrowBack
 import androidx.compose.material.icons.filled.Close
 import androidx.compose.material.icons.filled.DeleteForever
-import androidx.compose.material.icons.filled.Mic
-import androidx.compose.material.icons.filled.MoreVert
 import androidx.compose.material.icons.filled.Restore
 import androidx.compose.material.icons.filled.Search
+import androidx.compose.material.icons.filled.Settings
 import androidx.compose.material.icons.filled.Star
 import androidx.compose.material.icons.filled.StarBorder
 import androidx.compose.material3.Card
@@ -32,7 +29,6 @@ import androidx.compose.material3.CardDefaults
 import androidx.compose.material3.DropdownMenu
 import androidx.compose.material3.DropdownMenuItem
 import androidx.compose.material3.ExperimentalMaterial3Api
-import androidx.compose.material3.ExtendedFloatingActionButton
 import androidx.compose.material3.FilterChip
 import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
@@ -40,6 +36,7 @@ import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Scaffold
 import androidx.compose.material3.SnackbarHost
 import androidx.compose.material3.SnackbarHostState
+import androidx.compose.material3.SnackbarResult
 import androidx.compose.material3.Text
 import androidx.compose.material3.TextField
 import androidx.compose.material3.TextFieldDefaults
@@ -55,15 +52,16 @@ import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.focus.FocusRequester
 import androidx.compose.ui.focus.focusRequester
+import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import com.naryzach.pocketstudio.audio.Peaks
 import com.naryzach.pocketstudio.audio.RecPhase
 import com.naryzach.pocketstudio.data.db.IdeaRow
+import com.naryzach.pocketstudio.music.Chords
 import com.naryzach.pocketstudio.ui.components.EmptyState
 import com.naryzach.pocketstudio.ui.components.MiniWave
-import com.naryzach.pocketstudio.ui.components.formatClock
 import com.naryzach.pocketstudio.ui.components.formatDate
 import com.naryzach.pocketstudio.ui.components.formatDuration
 import com.naryzach.pocketstudio.ui.components.formatSize
@@ -75,10 +73,8 @@ import kotlinx.coroutines.launch
 @Composable
 fun LibraryScreen(
     onOpenIdea: (String) -> Unit,
-    onRecord: () -> Unit,
-    onOpenBackup: () -> Unit,
+    onOpenRecording: () -> Unit,
     onOpenSettings: () -> Unit,
-    onOpenTuner: () -> Unit,
 ) {
     val vm = containerViewModel { LibraryViewModel(it) }
     val container = rememberContainer()
@@ -88,85 +84,48 @@ fun LibraryScreen(
     val query by vm.query.collectAsStateWithLifecycle()
     val tagFilter by vm.tagFilter.collectAsStateWithLifecycle()
     val favoritesOnly by vm.favoritesOnly.collectAsStateWithLifecycle()
-    val trash by vm.showTrash.collectAsStateWithLifecycle()
     val session by container.recording.session.collectAsStateWithLifecycle()
 
     var searching by remember { mutableStateOf(false) }
-    var menu by remember { mutableStateOf(false) }
     val snackbar = remember { SnackbarHostState() }
     val scope = rememberCoroutineScope()
-
-    val picker = rememberLauncherForActivityResult(ActivityResultContracts.OpenMultipleDocuments()) { uris ->
-        if (uris.isEmpty()) return@rememberLauncherForActivityResult
-        scope.launch { snackbar.showSnackbar("Importing ${uris.size} file${if (uris.size == 1) "" else "s"}...", duration = androidx.compose.material3.SnackbarDuration.Short) }
-        vm.import(uris) { ok, failed ->
-            scope.launch {
-                snackbar.currentSnackbarData?.dismiss()
-                when {
-                    ok.size == 1 && failed == 0 -> onOpenIdea(ok.first())
-                    else -> snackbar.showSnackbar(
-                        (if (ok.isNotEmpty()) "Imported ${ok.size}. " else "") + (if (failed > 0) "$failed couldn't be read as audio." else ""),
-                    )
-                }
-            }
-        }
-    }
 
     Scaffold(
         topBar = {
             TopAppBar(
                 navigationIcon = {
-                    if (trash || searching) IconButton(onClick = { if (trash) vm.showTrash.value = false else { searching = false; vm.query.value = "" } }) {
-                        Icon(Icons.AutoMirrored.Filled.ArrowBack, "Back")
-                    }
+                    if (searching) IconButton(onClick = { searching = false; vm.query.value = "" }) { Icon(Icons.AutoMirrored.Filled.ArrowBack, "Back") }
                 },
                 title = {
-                    if (searching && !trash) {
+                    if (searching) {
                         val focus = remember { FocusRequester() }
                         LaunchedEffect(Unit) { focus.requestFocus() }
                         TextField(
                             value = query, onValueChange = { vm.query.value = it }, singleLine = true,
                             placeholder = { Text("Search titles, lyrics, notes, tags") },
-                            colors = TextFieldDefaults.colors(focusedContainerColor = androidx.compose.ui.graphics.Color.Transparent, unfocusedContainerColor = androidx.compose.ui.graphics.Color.Transparent),
+                            colors = TextFieldDefaults.colors(focusedContainerColor = Color.Transparent, unfocusedContainerColor = Color.Transparent),
                             modifier = Modifier.fillMaxWidth().focusRequester(focus),
                             keyboardOptions = KeyboardOptions.Default,
                         )
-                    } else Text(if (trash) "Trash" else "Pocket Studio")
+                    } else Text("Sessions")
                 },
                 actions = {
-                    if (!trash) {
-                        if (!searching) IconButton(onClick = { searching = true }) { Icon(Icons.Filled.Search, "Search") }
-                        else if (query.isNotEmpty()) IconButton(onClick = { vm.query.value = "" }) { Icon(Icons.Filled.Close, "Clear") }
-                        IconButton(onClick = { menu = true }) { Icon(Icons.Filled.MoreVert, "More") }
-                        DropdownMenu(expanded = menu, onDismissRequest = { menu = false }) {
-                            DropdownMenuItem(text = { Text("Import audio...") }, onClick = { menu = false; picker.launch(arrayOf("audio/*")) })
-                            DropdownMenuItem(text = { Text("Tuner") }, onClick = { menu = false; onOpenTuner() })
-                            DropdownMenuItem(text = { Text("Backup & restore") }, onClick = { menu = false; onOpenBackup() })
-                            DropdownMenuItem(text = { Text("Trash") }, onClick = { menu = false; vm.showTrash.value = true })
-                            DropdownMenuItem(text = { Text("Settings") }, onClick = { menu = false; onOpenSettings() })
-                        }
-                    }
+                    if (!searching) IconButton(onClick = { searching = true }) { Icon(Icons.Filled.Search, "Search") }
+                    else if (query.isNotEmpty()) IconButton(onClick = { vm.query.value = "" }) { Icon(Icons.Filled.Close, "Clear") }
+                    IconButton(onClick = onOpenSettings) { Icon(Icons.Filled.Settings, "Settings") }
                 },
-            )
-        },
-        floatingActionButton = {
-            if (!trash) ExtendedFloatingActionButton(
-                onClick = onRecord,
-                containerColor = MaterialTheme.studio.record, contentColor = MaterialTheme.studio.onRecord,
-                icon = { Icon(Icons.Filled.Mic, null) },
-                text = { Text(if (session.phase != RecPhase.IDLE) "Recording..." else "Record") },
             )
         },
         snackbarHost = { SnackbarHost(snackbar) },
     ) { padding ->
         Column(Modifier.padding(padding).fillMaxSize()) {
-            if (!trash && session.phase != RecPhase.IDLE) {
+            if (session.phase != RecPhase.IDLE) {
                 Card(
-                    onClick = onRecord, modifier = Modifier.padding(horizontal = 16.dp, vertical = 4.dp).fillMaxWidth(),
+                    onClick = onOpenRecording, modifier = Modifier.padding(horizontal = 16.dp, vertical = 4.dp).fillMaxWidth(),
                     colors = CardDefaults.cardColors(containerColor = MaterialTheme.studio.recordContainer),
                 ) { Text("A recording is in progress. Tap to go back to it.", Modifier.padding(14.dp), style = MaterialTheme.typography.bodyMedium) }
             }
-            if (!trash && (tags.isNotEmpty() || rows?.any { it.favorite } == true || favoritesOnly)) {
+            if (tags.isNotEmpty() || rows?.any { it.favorite } == true || favoritesOnly) {
                 LazyRow(contentPadding = PaddingValues(horizontal = 16.dp), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
                     item {
                         FilterChip(
@@ -186,39 +145,32 @@ fun LibraryScreen(
             when {
                 list == null -> Unit
                 list.isEmpty() -> EmptyState(
-                    title = when {
-                        trash -> "Trash is empty"
-                        query.isNotBlank() || tagFilter != null || favoritesOnly -> "Nothing matches"
-                        else -> "No ideas yet"
-                    },
-                    message = when {
-                        trash -> "Ideas you delete stay here for 30 days."
-                        query.isNotBlank() || tagFilter != null || favoritesOnly -> "Try a different search or clear the filters."
-                        else -> "Tap Record and sing or play. Everything you record is saved on this phone, and you can back it up to your NAS or cloud."
-                    },
+                    title = if (query.isNotBlank() || tagFilter != null || favoritesOnly) "Nothing matches" else "No sessions yet",
+                    message = if (query.isNotBlank() || tagFilter != null || favoritesOnly) "Try a different search or clear the filters."
+                    else "Tap the red circle and sing or play, or import a voice memo from there. Everything is saved on this phone, and you can back it up to your NAS or cloud.",
                 )
                 else -> LazyColumn(
-                    contentPadding = PaddingValues(start = 16.dp, end = 16.dp, top = 8.dp, bottom = 96.dp),
+                    contentPadding = PaddingValues(start = 16.dp, end = 16.dp, top = 8.dp, bottom = 16.dp),
                     verticalArrangement = Arrangement.spacedBy(10.dp),
                 ) {
                     items(list, key = { it.id }) { row ->
                         IdeaCard(
-                            row = row, trash = trash,
-                            onOpen = { if (!trash) onOpenIdea(row.id) },
+                            row = row, trash = false,
+                            onOpen = { onOpenIdea(row.id) },
                             onFavorite = { vm.toggleFavorite(row) },
                             onTrash = {
                                 vm.trash(row)
                                 scope.launch {
                                     val r = snackbar.showSnackbar("Moved to trash", actionLabel = "Undo")
-                                    if (r == androidx.compose.material3.SnackbarResult.ActionPerformed) vm.restore(row)
+                                    if (r == SnackbarResult.ActionPerformed) vm.restore(row)
                                 }
                             },
-                            onRestore = { vm.restore(row) },
-                            onDeleteForever = { vm.deleteForever(row) },
+                            onRestore = {},
+                            onDeleteForever = {},
                         )
                     }
                     item {
-                        if (!trash && storage.count > 0) Text(
+                        if (storage.count > 0) Text(
                             "${storage.count} recording${if (storage.count == 1) "" else "s"} · ${formatSize(storage.bytes)} on this phone",
                             style = MaterialTheme.typography.labelMedium, color = MaterialTheme.colorScheme.onSurfaceVariant,
                             modifier = Modifier.fillMaxWidth().padding(top = 8.dp),
@@ -230,8 +182,9 @@ fun LibraryScreen(
     }
 }
 
+/** One session in a list. In the trash it offers Restore and Delete forever instead of the favourite star. */
 @Composable
-private fun IdeaCard(
+internal fun IdeaCard(
     row: IdeaRow,
     trash: Boolean,
     onOpen: () -> Unit,
@@ -264,7 +217,7 @@ private fun IdeaCard(
                 }
             }
             if (!row.latestPeaks.isNullOrEmpty()) MiniWave(Peaks.heights(row.latestPeaks), Modifier.padding(end = 8.dp))
-            val preview = com.naryzach.pocketstudio.music.Chords.stripChords(row.lyricsPreview).replace('\n', ' ').trim()
+            val preview = Chords.stripChords(row.lyricsPreview).replace('\n', ' ').trim()
             if (preview.isNotBlank()) {
                 Text(
                     preview, maxLines = 1, overflow = TextOverflow.Ellipsis,

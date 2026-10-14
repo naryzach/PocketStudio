@@ -9,11 +9,16 @@ import androidx.compose.foundation.layout.FlowRow
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.fillMaxWidth
+import androidx.compose.foundation.layout.PaddingValues
 import androidx.compose.foundation.layout.padding
+import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
 import androidx.compose.material.icons.Icons
+import androidx.compose.material.icons.filled.ExpandLess
+import androidx.compose.material.icons.filled.ExpandMore
 import androidx.compose.material.icons.filled.Pause
 import androidx.compose.material.icons.filled.PlayArrow
+import androidx.compose.material.icons.filled.Tune
 import androidx.compose.material3.AlertDialog
 import androidx.compose.material3.Card
 import androidx.compose.material3.CardDefaults
@@ -26,6 +31,7 @@ import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.OutlinedButton
 import androidx.compose.material3.Slider
 import androidx.compose.material3.SliderDefaults
+import androidx.compose.material3.IconButton
 import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
 import androidx.compose.runtime.Composable
@@ -33,6 +39,7 @@ import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableFloatStateOf
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
+import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
@@ -59,14 +66,11 @@ fun MixCard(
     onShare: (Boolean) -> Unit,
 ) {
     var reverbDraft by remember(reverb) { mutableFloatStateOf(reverb.toFloat()) }
-    Card(colors = CardDefaults.cardColors(containerColor = MaterialTheme.colorScheme.secondaryContainer)) {
+    Card(Modifier.fillMaxWidth(), colors = CardDefaults.cardColors(containerColor = MaterialTheme.colorScheme.secondaryContainer)) {
         Column(Modifier.padding(14.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
             Text("Mix", style = MaterialTheme.typography.titleMedium)
             if (layers == 0) {
-                Text(
-                    "Switch on \"In mix\" under the takes that should play together, then set how loud each one is. Recording a new take with \"Play along\" adds it as a layer automatically.",
-                    style = MaterialTheme.typography.bodySmall,
-                )
+                Text("Tick \"In mix\" on the takes to hear together. New takes recorded over others join automatically.", style = MaterialTheme.typography.bodySmall)
             } else {
                 Text("$layers layer${if (layers == 1) "" else "s"} playing together", style = MaterialTheme.typography.bodySmall)
                 if (ui.peaks.isNotEmpty()) {
@@ -82,18 +86,25 @@ fun MixCard(
                         style = MaterialTheme.typography.bodyMedium,
                     )
                 }
-                Row(verticalAlignment = Alignment.CenterVertically) {
-                    Text(if (reverbDraft.roundToInt() == 0) "Reverb off" else "Reverb ${reverbDraft.roundToInt()}%", style = MaterialTheme.typography.labelMedium, modifier = Modifier.width(96.dp))
-                    Slider(
-                        value = reverbDraft, onValueChange = { reverbDraft = it }, onValueChangeFinished = { onReverb(reverbDraft.roundToInt()) }, valueRange = 0f..100f,
-                        colors = SliderDefaults.colors(inactiveTrackColor = MaterialTheme.colorScheme.onSecondaryContainer.copy(alpha = 0.18f)),
-                        modifier = Modifier.weight(1f),
-                    )
+                var more by rememberSaveable { mutableStateOf(false) }
+                TextButton(onClick = { more = !more }, contentPadding = PaddingValues(horizontal = 4.dp, vertical = 0.dp)) {
+                    Text(if (more) "Less" else "Reverb, save & share")
+                    Icon(if (more) Icons.Filled.ExpandLess else Icons.Filled.ExpandMore, null, Modifier.size(18.dp))
                 }
-                FlowRow(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-                    OutlinedButton(onClick = onSaveAsTake) { Text("Save as a take") }
-                    OutlinedButton(onClick = { onShare(true) }) { Text("Share M4A") }
-                    OutlinedButton(onClick = { onShare(false) }) { Text("Share WAV") }
+                if (more) {
+                    Row(verticalAlignment = Alignment.CenterVertically) {
+                        Text(if (reverbDraft.roundToInt() == 0) "Reverb off" else "Reverb ${reverbDraft.roundToInt()}%", style = MaterialTheme.typography.labelMedium, modifier = Modifier.width(96.dp))
+                        Slider(
+                            value = reverbDraft, onValueChange = { reverbDraft = it }, onValueChangeFinished = { onReverb(reverbDraft.roundToInt()) }, valueRange = 0f..100f,
+                            colors = SliderDefaults.colors(inactiveTrackColor = MaterialTheme.colorScheme.onSecondaryContainer.copy(alpha = 0.18f)),
+                            modifier = Modifier.weight(1f),
+                        )
+                    }
+                    FlowRow(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                        OutlinedButton(onClick = onSaveAsTake) { Text("Save as a take") }
+                        OutlinedButton(onClick = { onShare(true) }) { Text("Share M4A") }
+                        OutlinedButton(onClick = { onShare(false) }) { Text("Share WAV") }
+                    }
                 }
             }
         }
@@ -108,16 +119,18 @@ fun MixCard(
 fun MixControls(take: TakeEntity, onChange: (volume: Float, pan: Float, inMix: Boolean, offsetMs: Int) -> Unit) {
     var volume by remember(take.volume) { mutableFloatStateOf(take.volume) }
     var pan by remember(take.pan) { mutableFloatStateOf(take.pan) }
-    Column(verticalArrangement = Arrangement.spacedBy(2.dp)) {
+    var more by rememberSaveable(take.id) { mutableStateOf(false) }
+    Column(verticalArrangement = Arrangement.spacedBy(0.dp)) {
         Row(verticalAlignment = Alignment.CenterVertically) {
             Checkbox(checked = take.inMix, onCheckedChange = { onChange(volume, pan, it, take.offsetMs) })
             Text("In mix", style = MaterialTheme.typography.bodyMedium)
-        }
-        if (take.inMix) {
-            Row(verticalAlignment = Alignment.CenterVertically) {
-                Text("Volume ${(volume * 100).roundToInt()}%", style = MaterialTheme.typography.labelMedium, modifier = Modifier.width(96.dp))
-                Slider(value = volume, onValueChange = { volume = it }, onValueChangeFinished = { onChange(volume, pan, true, take.offsetMs) }, valueRange = 0f..1.5f, modifier = Modifier.weight(1f))
+            if (take.inMix) {
+                Slider(value = volume, onValueChange = { volume = it }, onValueChangeFinished = { onChange(volume, pan, true, take.offsetMs) }, valueRange = 0f..1.5f, modifier = Modifier.weight(1f).padding(horizontal = 8.dp))
+                Text("${(volume * 100).roundToInt()}%", style = MaterialTheme.typography.labelMedium, modifier = Modifier.width(40.dp))
+                IconButton(onClick = { more = !more }) { Icon(Icons.Filled.Tune, if (more) "Hide pan and timing" else "Pan and timing", tint = if (more) MaterialTheme.colorScheme.primary else MaterialTheme.colorScheme.onSurfaceVariant) }
             }
+        }
+        if (take.inMix && more) {
             Row(verticalAlignment = Alignment.CenterVertically) {
                 Text(
                     when { abs(pan) < 0.05f -> "Centre"; pan < 0 -> "Left ${(-pan * 100).roundToInt()}"; else -> "Right ${(pan * 100).roundToInt()}" },

@@ -15,6 +15,8 @@ data class LibraryManifest(
     val format: Int = 1,
     val exportedAt: Long,
     val ideas: List<IdeaDto>,
+    /** The person's own chord diagrams (added in app version 0.3). */
+    val customChords: List<CustomChordDto> = emptyList(),
 )
 
 @Serializable
@@ -35,7 +37,13 @@ data class IdeaDto(
     val capo: Int = 0,
     val tab: String = "",
     val reverb: Int = 0,
+    // added in app version 0.3
+    val chordSet: String = "",
+    val score: String = "",
 )
+
+@Serializable
+data class CustomChordDto(val id: String, val name: String, val frets: String, val baseFret: Int = 1, val createdAt: Long = 0)
 
 @Serializable
 data class TakeDto(
@@ -73,17 +81,19 @@ object ManifestCodec {
         markers: List<MarkerEntity>,
         tags: Map<String, List<String>>,
         now: Long,
+        customChords: List<com.naryzach.pocketstudio.data.db.CustomChordEntity> = emptyList(),
     ): LibraryManifest {
         val markersByTake = markers.groupBy { it.takeId }
         val takesByIdea = takes.groupBy { it.ideaId }
         return LibraryManifest(
             exportedAt = now,
+            customChords = customChords.sortedBy { it.createdAt }.map { CustomChordDto(it.id, it.name, it.frets, it.baseFret, it.createdAt) },
             ideas = ideas.sortedBy { it.createdAt }.map { i ->
                 IdeaDto(
                     id = i.id, title = i.title, lyrics = i.lyrics, notes = i.notes, bpm = i.bpm, musicalKey = i.musicalKey,
                     favorite = i.favorite, createdAt = i.createdAt, updatedAt = i.updatedAt, deletedAt = i.deletedAt,
                     tags = tags[i.id].orEmpty().sorted(),
-                    capo = i.capo, tab = i.tabJson, reverb = i.reverb,
+                    capo = i.capo, tab = i.tabJson, reverb = i.reverb, chordSet = i.chordSet, score = i.scoreJson,
                     takes = takesByIdea[i.id].orEmpty().sortedBy { it.createdAt }.map { t ->
                         TakeDto(
                             id = t.id, fileName = t.fileName, label = t.label, note = t.note, durationMs = t.durationMs,

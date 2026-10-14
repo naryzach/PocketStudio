@@ -66,6 +66,31 @@ class BackupLogicTest {
     }
 
     @Test
+    fun customChordsChosenChordsAndSheetMusicAreBackedUpAndComeBack() {
+        val idea = IdeaEntity("i1", "Song", "", "", 0, "", false, 1, 2, null).copy(chordSet = "Am F C G", scoreJson = """{"fifths":2}""")
+        val mine = com.naryzach.pocketstudio.data.db.CustomChordEntity("c1", "Am (my way)", "-1,0,2,2,1,0", 1, 50)
+        val manifest = ManifestCodec.build(listOf(idea), emptyList(), emptyList(), emptyMap(), now = 9, customChords = listOf(mine))
+
+        val back = ManifestCodec.decode(ManifestCodec.encode(manifest))
+
+        assertEquals("Am F C G", back.ideas.single().chordSet)
+        assertEquals("""{"fifths":2}""", back.ideas.single().score)
+        val c = back.customChords.single()
+        assertEquals("c1", c.id)
+        assertEquals("Am (my way)", c.name)
+        assertEquals("-1,0,2,2,1,0", c.frets)
+    }
+
+    @Test
+    fun aBackupMadeBeforeChordsAndSheetMusicExistedStillOpens() {
+        val json = """{"format":2,"exportedAt":1,"ideas":[{"id":"x","title":"T","createdAt":1,"updatedAt":2}]}"""
+        val back = ManifestCodec.decode(json)
+        assertEquals("", back.ideas.single().chordSet)
+        assertEquals("", back.ideas.single().score)
+        assertTrue(back.customChords.isEmpty())
+    }
+
+    @Test
     fun aLibraryListFromANewerVersionStillOpens() {
         // unknown fields are ignored and optional ones default, so an old app can read a newer backup
         val json = """{"format":7,"exportedAt":1,"somethingNew":true,"ideas":[{"id":"x","title":"T","createdAt":1,"updatedAt":2,"colour":"red"}]}"""

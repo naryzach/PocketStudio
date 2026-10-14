@@ -24,6 +24,7 @@ import com.naryzach.pocketstudio.PocketApp
 import com.naryzach.pocketstudio.R
 import com.naryzach.pocketstudio.audio.AudioFiles
 import com.naryzach.pocketstudio.data.db.AppDatabase
+import com.naryzach.pocketstudio.data.db.CustomChordEntity
 import com.naryzach.pocketstudio.data.db.IdeaEntity
 import com.naryzach.pocketstudio.data.db.IdeaTagEntity
 import com.naryzach.pocketstudio.data.db.MarkerEntity
@@ -206,6 +207,7 @@ class SyncManager(
             markers = db.markers().all(),
             tags = db.tags().all().groupBy({ it.ideaId }, { it.tag }),
             now = System.currentTimeMillis(),
+            customChords = db.chords().all(),
         )
     }
 
@@ -266,12 +268,16 @@ class SyncManager(
             db.withTransaction {
                 val haveIdeas = db.ideas().all().map { it.id }.toHashSet()
                 val haveTakes = db.takes().all().map { it.id }.toHashSet()
+                val haveChords = db.chords().all().map { it.id }.toHashSet()
+                for (c in manifest.customChords) {
+                    if (c.id !in haveChords) db.chords().insert(CustomChordEntity(c.id, c.name, c.frets, c.baseFret, c.createdAt))
+                }
                 for (i in manifest.ideas) {
                     if (i.id !in haveIdeas) {
                         db.ideas().insert(
                             IdeaEntity(
                                 i.id, i.title, i.lyrics, i.notes, i.bpm, i.musicalKey, i.favorite, i.createdAt, i.updatedAt, i.deletedAt,
-                                capo = i.capo, tabJson = i.tab, reverb = i.reverb,
+                                capo = i.capo, tabJson = i.tab, reverb = i.reverb, chordSet = i.chordSet, scoreJson = i.score,
                             )
                         )
                         i.tags.forEach { db.tags().insert(IdeaTagEntity(i.id, it)) }

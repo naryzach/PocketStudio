@@ -33,6 +33,7 @@ import androidx.compose.material.icons.filled.Flag
 import androidx.compose.material.icons.filled.Mic
 import androidx.compose.material.icons.filled.Remove
 import androidx.compose.material.icons.filled.Stop
+import androidx.compose.material.icons.filled.Upload
 import androidx.compose.material3.AlertDialog
 import androidx.compose.material3.Card
 import androidx.compose.material3.CardDefaults
@@ -44,6 +45,9 @@ import androidx.compose.material3.IconButton
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.OutlinedButton
 import androidx.compose.material3.Scaffold
+import androidx.compose.material3.SnackbarDuration
+import androidx.compose.material3.SnackbarHost
+import androidx.compose.material3.SnackbarHostState
 import androidx.compose.material3.Slider
 import androidx.compose.material3.Switch
 import androidx.compose.material3.Text
@@ -79,6 +83,7 @@ import com.naryzach.pocketstudio.music.TabCodec
 import com.naryzach.pocketstudio.ui.idea.ChordLyricsView
 import com.naryzach.pocketstudio.ui.idea.TabReadOnly
 import kotlinx.coroutines.launch
+import com.naryzach.pocketstudio.ui.components.Collapsible
 import com.naryzach.pocketstudio.ui.components.LevelMeter
 import com.naryzach.pocketstudio.ui.components.LiveWave
 import com.naryzach.pocketstudio.ui.components.Notice
@@ -94,7 +99,7 @@ fun RecordScreen(
     autoStart: Boolean,
     onSaved: (SavedRecording) -> Unit,
     onClose: () -> Unit,
-    onTuner: () -> Unit,
+    onImported: (String) -> Unit,
 ) {
     val container = rememberContainer()
     val rc = container.recording
@@ -114,6 +119,23 @@ fun RecordScreen(
     // which layers to hear while recording: the ones in the mix, until the person chooses otherwise
     var chosenBacking by remember { mutableStateOf<Set<String>?>(null) }
     val backing = chosenBacking ?: ideaTakes.filter { it.inMix }.map { it.id }.toSet()
+    val snackbar = remember { SnackbarHostState() }
+
+    // a voice memo or demo you already have becomes a new session (or, from "New take", a take of this one)
+    val importer = rememberLauncherForActivityResult(ActivityResultContracts.OpenMultipleDocuments()) { uris ->
+        if (uris.isEmpty()) return@rememberLauncherForActivityResult
+        scope.launch {
+            snackbar.showSnackbar("Importing ${uris.size} file${if (uris.size == 1) "" else "s"}...", duration = SnackbarDuration.Indefinite)
+        }
+        scope.launch {
+            val ok = ArrayList<String>()
+            var failed = 0
+            for (u in uris) container.repo.importAudio(ideaId, u).onSuccess { ok.add(it.ideaId) }.onFailure { failed++ }
+            snackbar.currentSnackbarData?.dismiss()
+            if (ok.size == 1 && failed == 0) onImported(ok.first())
+            else snackbar.showSnackbar((if (ok.isNotEmpty()) "Imported ${ok.size}. " else "") + (if (failed > 0) "$failed couldn't be read as audio." else ""))
+        }
+    }
 
     val permissions = rememberLauncherForActivityResult(ActivityResultContracts.RequestMultiplePermissions()) { granted ->
         if (granted[Manifest.permission.RECORD_AUDIO] == true) rc.start(ideaId, backing.toList())
@@ -147,14 +169,14 @@ fun RecordScreen(
             TopAppBar(
                 navigationIcon = { IconButton(onClick = ::leave) { Icon(Icons.Filled.Close, "Close") } },
                 title = { Text(idea?.title?.let { "Take for $it" } ?: "New idea", maxLines = 1) },
-                actions = { if (phase == RecPhase.IDLE) TextButton(onClick = onTuner) { Text("Tuner") } },
             )
         },
+        snackbarHost = { SnackbarHost(snackbar) },
     ) { padding ->
         Column(
-            Modifier.padding(padding).fillMaxSize().verticalScroll(rememberScrollState()).padding(horizontal = 20.dp, vertical = 8.dp),
+            Modifier.padding(padding).fillMaxSize().verticalScroll(rememberScrollState()).padding(horizontal = 20.dp, vertical = 4.dp),
             horizontalAlignment = Alignment.CenterHorizontally,
-            verticalArrangement = Arrangement.spacedBy(16.dp),
+            verticalArrangement = Arrangement.spacedBy(12.dp),
         ) {
             session.error?.let { Notice(it) }
 
@@ -182,7 +204,7 @@ fun RecordScreen(
                 style = MaterialTheme.typography.titleMedium, color = MaterialTheme.colorScheme.onSurfaceVariant,
             )
 
-            LiveWave(recent, color = if (phase == RecPhase.RECORDING) studio.record else studio.wave)
+            LiveWave(recent, height = 76.dp, color = if (phase == RecPhase.RECORDING) studio.record else studio.wave)
             LevelMeter(level)
             if (clipped) Notice(
                 "The sound got too loud and distorted. Move back from the microphone or turn the instrument down, then record again.",
@@ -229,7 +251,7 @@ fun RecordScreen(
             }
 
             if (phase == RecPhase.IDLE) {
-                MetronomeCard(
+                ClickOptions(
                     on = settings.metronome, bpm = settings.bpm, countIn = settings.countInBeats, click = settings.clickWhileRecording,
                     headphones = remember(phase) { Headphones.connected(context) },
                     onToggle = { v -> container.settings.update { it.copy(metronome = v) } },
@@ -237,13 +259,16 @@ fun RecordScreen(
                     onCountIn = { v -> container.settings.update { it.copy(countInBeats = v) } },
                     onClick = { v -> container.settings.update { it.copy(clickWhileRecording = v) } },
                 )
-            }
-
-            if (phase == RecPhase.IDLE && ideaTakes.isNotEmpty()) {
-                PlayAlongCard(
-                    takes = ideaTakes, selected = backing, headphones = remember(phase) { Headphones.connected(context) },
-                    onToggle = { id -> chosenBacking = if (id in backing) backing - id else backing + id },
-                )
+                if (ideaTakes.isNotEmpty()) {
+                    PlayAlongOptions(
+                        takes = ideaTakes, selected = backing, headphones = remember(phase) { Headphones.connected(context) },
+                        onToggle = { id -> chosenBacking = if (id in backing) backing - id else backing + id },
+                    )
+                }
+                OutlinedButton(onClick = { importer.launch(arrayOf("audio/*")) }, modifier = Modifier.fillMaxWidth()) {
+                    Icon(Icons.Filled.Upload, null, Modifier.size(18.dp)); Spacer(Modifier.width(8.dp))
+                    Text(if (ideaId == null) "Import audio instead" else "Import audio as a take")
+                }
             }
 
             idea?.let { current ->
@@ -324,36 +349,37 @@ private fun FollowAlong(
     }
 }
 
-/** Pick earlier takes to hear while recording, so the new take is a layer over them. */
+/** Pick earlier takes to hear while recording, so the new take is a layer over them. Starts closed and says how many are chosen. */
 @Composable
-private fun PlayAlongCard(takes: List<TakeEntity>, selected: Set<String>, headphones: Boolean, onToggle: (String) -> Unit) {
-    Card(Modifier.fillMaxWidth(), colors = CardDefaults.cardColors(containerColor = MaterialTheme.colorScheme.surfaceContainerLow)) {
-        Column(Modifier.padding(16.dp), verticalArrangement = Arrangement.spacedBy(4.dp)) {
-            Text("Play along", style = MaterialTheme.typography.titleMedium)
-            Text(
-                if (selected.isEmpty()) "Tick the takes you want to hear while you record, and the new take becomes a layer over them."
-                else "You will hear ${selected.size} take${if (selected.size == 1) "" else "s"} while you record. The new take joins the mix.",
-                style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant,
+private fun PlayAlongOptions(takes: List<TakeEntity>, selected: Set<String>, headphones: Boolean, onToggle: (String) -> Unit) {
+    Collapsible(
+        "Play along", Modifier.fillMaxWidth(),
+        summary = if (selected.isEmpty()) "Nothing" else "${selected.size} of ${takes.size} take${if (takes.size == 1) "" else "s"}",
+    ) {
+        Text(
+            if (selected.isEmpty()) "Tick the takes you want to hear while you record; the new take becomes a layer over them."
+            else "You will hear ${selected.size} take${if (selected.size == 1) "" else "s"} while you record. The new take joins the mix.",
+            style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant,
+        )
+        takes.forEach { t ->
+            Row(verticalAlignment = Alignment.CenterVertically) {
+                Checkbox(checked = t.id in selected, onCheckedChange = { onToggle(t.id) })
+                Text(t.label, style = MaterialTheme.typography.bodyLarge, modifier = Modifier.weight(1f))
+                Text(formatClock(t.durationMs), style = MaterialTheme.typography.labelMedium, color = MaterialTheme.colorScheme.onSurfaceVariant)
+            }
+        }
+        if (selected.isNotEmpty() && !headphones) {
+            Notice(
+                "Plug in headphones first. Through the speaker, the backing would be picked up by the microphone and recorded into the new take.",
+                container = MaterialTheme.studio.recordContainer, content = MaterialTheme.colorScheme.onSurface,
             )
-            takes.forEach { t ->
-                Row(verticalAlignment = Alignment.CenterVertically) {
-                    Checkbox(checked = t.id in selected, onCheckedChange = { onToggle(t.id) })
-                    Text(t.label, style = MaterialTheme.typography.bodyLarge, modifier = Modifier.weight(1f))
-                    Text(formatClock(t.durationMs), style = MaterialTheme.typography.labelMedium, color = MaterialTheme.colorScheme.onSurfaceVariant)
-                }
-            }
-            if (selected.isNotEmpty() && !headphones) {
-                Notice(
-                    "Plug in headphones first. Through the speaker, the backing would be picked up by the microphone and recorded into the new take.",
-                    container = MaterialTheme.studio.recordContainer, content = MaterialTheme.colorScheme.onSurface,
-                )
-            }
         }
     }
 }
 
+/** The click and count-in for recording. Closed, it shows the tempo; the Studio tab has the same tempo for practising with. */
 @Composable
-private fun MetronomeCard(
+private fun ClickOptions(
     on: Boolean,
     bpm: Int,
     countIn: Int,
@@ -364,39 +390,37 @@ private fun MetronomeCard(
     onCountIn: (Int) -> Unit,
     onClick: (Boolean) -> Unit,
 ) {
-    Card(Modifier.fillMaxWidth(), colors = CardDefaults.cardColors(containerColor = MaterialTheme.colorScheme.surfaceContainerLow)) {
-        Column(Modifier.padding(16.dp), verticalArrangement = Arrangement.spacedBy(10.dp)) {
+    Collapsible(
+        "Click & count-in", Modifier.fillMaxWidth(),
+        summary = if (!on) "Off" else "$bpm BPM" + when (countIn) { 0 -> ""; 4 -> " · 1 bar in"; else -> " · 2 bars in" },
+    ) {
+        Row(verticalAlignment = Alignment.CenterVertically) {
+            Text("Count-in before recording", style = MaterialTheme.typography.bodyMedium, modifier = Modifier.weight(1f))
+            Switch(checked = on, onCheckedChange = onToggle)
+        }
+        if (on) {
+            Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(4.dp)) {
+                IconButton(onClick = { onBpm(bpm - 1) }) { Icon(Icons.Filled.Remove, "Slower") }
+                Text("$bpm BPM", style = MaterialTheme.typography.titleMedium, modifier = Modifier.width(84.dp), textAlign = TextAlign.Center)
+                IconButton(onClick = { onBpm(bpm + 1) }) { Icon(Icons.Filled.Add, "Faster") }
+                Slider(value = bpm.toFloat(), onValueChange = { onBpm(it.roundToInt()) }, valueRange = 40f..220f, modifier = Modifier.weight(1f))
+            }
+            Row(horizontalArrangement = Arrangement.spacedBy(8.dp), verticalAlignment = Alignment.CenterVertically) {
+                Text("Count-in", style = MaterialTheme.typography.labelLarge)
+                listOf(0 to "None", 4 to "1 bar", 8 to "2 bars").forEach { (beats, label) ->
+                    FilterChip(selected = countIn == beats, onClick = { onCountIn(beats) }, label = { Text(label) })
+                }
+            }
             Row(verticalAlignment = Alignment.CenterVertically) {
                 Column(Modifier.weight(1f)) {
-                    Text("Metronome", style = MaterialTheme.typography.titleMedium)
-                    Text("A count-in before you start, so the take lines up with the beat.", style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
+                    Text("Keep clicking while I record", style = MaterialTheme.typography.bodyMedium)
+                    Text(
+                        if (headphones) "Headphones are connected, so the click won't leak into the take."
+                        else "Needs headphones: through the speaker the click would be recorded. The count-in still plays.",
+                        style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant,
+                    )
                 }
-                Switch(checked = on, onCheckedChange = onToggle)
-            }
-            if (on) {
-                Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-                    IconButton(onClick = { onBpm(bpm - 1) }) { Icon(Icons.Filled.Remove, "Slower") }
-                    Text("$bpm BPM", style = MaterialTheme.typography.titleMedium, modifier = Modifier.width(84.dp), textAlign = TextAlign.Center)
-                    IconButton(onClick = { onBpm(bpm + 1) }) { Icon(Icons.Filled.Add, "Faster") }
-                    Slider(value = bpm.toFloat(), onValueChange = { onBpm(it.roundToInt()) }, valueRange = 40f..220f, modifier = Modifier.weight(1f))
-                }
-                Row(horizontalArrangement = Arrangement.spacedBy(8.dp), verticalAlignment = Alignment.CenterVertically) {
-                    Text("Count-in", style = MaterialTheme.typography.labelLarge)
-                    listOf(0 to "None", 4 to "1 bar", 8 to "2 bars").forEach { (beats, label) ->
-                        FilterChip(selected = countIn == beats, onClick = { onCountIn(beats) }, label = { Text(label) })
-                    }
-                }
-                Row(verticalAlignment = Alignment.CenterVertically) {
-                    Column(Modifier.weight(1f)) {
-                        Text("Keep clicking while I record", style = MaterialTheme.typography.bodyMedium)
-                        Text(
-                            if (headphones) "Headphones are connected, so the click won't leak into the take."
-                            else "Needs headphones: through the speaker the click would be recorded. The count-in still plays.",
-                            style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant,
-                        )
-                    }
-                    Switch(checked = click, onCheckedChange = onClick)
-                }
+                Switch(checked = click, onCheckedChange = onClick)
             }
         }
     }

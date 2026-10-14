@@ -132,7 +132,7 @@ class ChordShapeTest {
 
     @Test
     fun chordsWithoutAKnownShapeReturnNull() {
-        assertNull(ChordShapes.shape("Cdim7"))
+        assertNull(ChordShapes.shape("C13"))
         assertNull(ChordShapes.shape("H"))
         assertNotNull(ChordShapes.shape("Asus4"))
     }

@@ -65,6 +65,9 @@ data class AppSettings(
     val scrollSpeed: Int = 3,
     /** Round trip from speaker to microphone, in ms: how far an overdub lags the backing it was played to. See LatencyTest. */
     val latencyMs: Int = 0,
+    /** The tuner's chosen tuning (a preset's id or one of [customTunings]). */
+    val tuningId: String = "guitar-standard",
+    val customTunings: List<com.naryzach.pocketstudio.music.CustomTuning> = emptyList(),
     val autoBackup: AutoBackup = AutoBackup.OFF,
     val wifiOnly: Boolean = true,
     val folder: FolderTarget = FolderTarget(),

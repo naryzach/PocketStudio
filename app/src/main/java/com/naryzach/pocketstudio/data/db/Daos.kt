@@ -45,6 +45,12 @@ interface IdeaDao {
     @Query("UPDATE ideas SET reverb = :reverb, updatedAt = :now WHERE id = :id")
     suspend fun setReverb(id: String, reverb: Int, now: Long)
 
+    @Query("UPDATE ideas SET chordSet = :chordSet, updatedAt = :now WHERE id = :id")
+    suspend fun setChordSet(id: String, chordSet: String, now: Long)
+
+    @Query("UPDATE ideas SET scoreJson = :scoreJson, updatedAt = :now WHERE id = :id")
+    suspend fun setScore(id: String, scoreJson: String, now: Long)
+
     @Query("UPDATE ideas SET favorite = :favorite, updatedAt = :now WHERE id = :id")
     suspend fun setFavorite(id: String, favorite: Boolean, now: Long)
 
@@ -167,4 +173,19 @@ interface TagDao {
             "WHERE i.deletedAt IS NULL GROUP BY g.tag ORDER BY count DESC, g.tag"
     )
     fun counts(): Flow<List<TagCount>>
+}
+
+@Dao
+interface ChordDao {
+    @Insert(onConflict = OnConflictStrategy.REPLACE)
+    suspend fun insert(chord: CustomChordEntity)
+
+    @Query("SELECT * FROM custom_chords ORDER BY name, createdAt")
+    fun observeAll(): Flow<List<CustomChordEntity>>
+
+    @Query("SELECT * FROM custom_chords")
+    suspend fun all(): List<CustomChordEntity>
+
+    @Query("DELETE FROM custom_chords WHERE id = :id")
+    suspend fun delete(id: String)
 }

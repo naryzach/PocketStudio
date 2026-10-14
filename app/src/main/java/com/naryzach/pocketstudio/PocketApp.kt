@@ -5,9 +5,11 @@ import com.naryzach.pocketstudio.audio.AudioCapture
 import com.naryzach.pocketstudio.audio.AudioFiles
 import com.naryzach.pocketstudio.audio.BackingPlayer
 import com.naryzach.pocketstudio.audio.Metronome
+import com.naryzach.pocketstudio.audio.PracticeClick
 import com.naryzach.pocketstudio.audio.RecordingController
 import com.naryzach.pocketstudio.audio.TakePlayer
 import com.naryzach.pocketstudio.audio.Tuner
+import com.naryzach.pocketstudio.data.ChordBook
 import com.naryzach.pocketstudio.data.Exporter
 import com.naryzach.pocketstudio.data.MixManager
 import com.naryzach.pocketstudio.data.StudioRepository
@@ -18,6 +20,7 @@ import com.naryzach.pocketstudio.data.settings.SettingsRepository
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.SupervisorJob
+import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.launch
 
 /** Everything the screens share. Built once, when the app starts. */
@@ -32,6 +35,11 @@ class AppContainer(app: Application) {
     val player = TakePlayer()
     val tuner = Tuner(app)
     val mix = MixManager(db, files)
+    val chords = ChordBook(db.chords(), scope) { repo.onChanged() }
+    val click = PracticeClick()
+
+    /** The session the Studio tab is working on: set when a session is opened, or picked in the Studio itself. */
+    val studioIdea = MutableStateFlow<String?>(null)
     val sync = SyncManager(app, db, settings, secrets, files)
     val recording = RecordingController(app, AudioCapture(app), Metronome(), repo, settings, files, scope, mix, BackingPlayer())
 }

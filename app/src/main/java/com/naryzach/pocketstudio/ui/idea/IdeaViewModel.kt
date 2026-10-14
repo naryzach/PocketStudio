@@ -5,6 +5,7 @@ import android.net.Uri
 import androidx.lifecycle.ViewModel
 import androidx.lifecycle.viewModelScope
 import com.naryzach.pocketstudio.AppContainer
+import com.naryzach.pocketstudio.audio.AudioFiles
 import com.naryzach.pocketstudio.audio.Peaks
 import com.naryzach.pocketstudio.audio.PlayerState
 import com.naryzach.pocketstudio.audio.Wav
@@ -12,6 +13,7 @@ import com.naryzach.pocketstudio.data.Exported
 import com.naryzach.pocketstudio.data.db.IdeaEntity
 import com.naryzach.pocketstudio.data.db.MarkerEntity
 import com.naryzach.pocketstudio.data.db.TakeEntity
+import com.naryzach.pocketstudio.music.Score
 import kotlinx.coroutines.Job
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.flow.MutableStateFlow
@@ -43,6 +45,8 @@ class IdeaViewModel(private val c: AppContainer, val ideaId: String) : ViewModel
     private var lyricsJob: Job? = null
     private var notesJob: Job? = null
     private var tabJob: Job? = null
+    private var pendingScore: String? = null
+    private var scoreJob: Job? = null
 
     fun onTab(json: String) {
         pendingTab = json
@@ -50,7 +54,17 @@ class IdeaViewModel(private val c: AppContainer, val ideaId: String) : ViewModel
         tabJob = viewModelScope.launch { delay(400); flushTab() }
     }
 
+    fun onScore(json: String) {
+        pendingScore = json
+        scoreJob?.cancel()
+        scoreJob = viewModelScope.launch { delay(400); flushScore() }
+    }
+
+    private suspend fun flushScore() { pendingScore?.let { pendingScore = null; c.repo.setScore(ideaId, it) } }
+
     private suspend fun flushTab() { pendingTab?.let { pendingTab = null; c.repo.setTab(ideaId, it) } }
+
+    fun setChordSet(chords: List<String>) { viewModelScope.launch { c.repo.setChordSet(ideaId, chords) } }
 
     fun setCapo(capo: Int) { viewModelScope.launch { c.repo.setCapo(ideaId, capo.coerceIn(0, 11)) } }
 
@@ -74,10 +88,12 @@ class IdeaViewModel(private val c: AppContainer, val ideaId: String) : ViewModel
         val lyrics = pendingLyrics
         val notes = pendingNotes
         val tab = pendingTab
+        val score = pendingScore
         c.scope.launch {
             lyrics?.let { c.repo.setLyrics(ideaId, it) }
             notes?.let { c.repo.setNotes(ideaId, it) }
             tab?.let { c.repo.setTab(ideaId, it) }
+            score?.let { c.repo.setScore(ideaId, it) }
         }
     }
 
@@ -88,7 +104,7 @@ class IdeaViewModel(private val c: AppContainer, val ideaId: String) : ViewModel
     fun toggleFavorite() { viewModelScope.launch { idea.value?.let { c.repo.setFavorite(ideaId, !it.favorite) } } }
     fun addTag(tag: String) { viewModelScope.launch { c.repo.addTag(ideaId, tag) } }
     fun removeTag(tag: String) { viewModelScope.launch { c.repo.removeTag(ideaId, tag) } }
-    fun trash(done: () -> Unit) { viewModelScope.launch { c.player.release(); flushLyrics(); flushNotes(); flushTab(); c.repo.trash(ideaId); done() } }
+    fun trash(done: () -> Unit) { viewModelScope.launch { c.player.release(); flushLyrics(); flushNotes(); flushTab(); flushScore(); c.repo.trash(ideaId); done() } }
 
     // ---- playback ----------------------------------------------------------------------------------------------
 
@@ -239,10 +255,29 @@ class IdeaViewModel(private val c: AppContainer, val ideaId: String) : ViewModel
         val current = idea.value ?: return
         viewModelScope.launch {
             busy.value = "Zipping the idea..."
-            flushLyrics(); flushNotes(); flushTab()
+            flushLyrics(); flushNotes(); flushTab(); flushScore()
             val result = c.exporter.exportIdea(c.repo.ideaNow(ideaId) ?: current, takes.value)
             busy.value = null
             result.onSuccess(done).onFailure { message.value = it.message ?: "Couldn't export that." }
+        }
+    }
+
+    /** The sheet music as a PNG or a PDF, ready to share. */
+    fun exportScore(score: Score, barsPerLine: Int, pdf: Boolean, done: (Exported) -> Unit) {
+        viewModelScope.launch {
+            busy.value = "Preparing the sheet music..."
+            val title = idea.value?.title ?: "Idea"
+            val result = kotlinx.coroutines.withContext(kotlinx.coroutines.Dispatchers.Default) {
+                runCatching {
+                    val out = c.files.newExportFile(AudioFiles.safeName("$title - sheet music") + if (pdf) ".pdf" else ".png")
+                    out.outputStream().buffered().use { sink ->
+                        if (pdf) ScoreExport.pdf(score, title, barsPerLine, sink) else ScoreExport.png(score, title, barsPerLine, sink)
+                    }
+                    Exported(out, if (pdf) "application/pdf" else "image/png", out.name)
+                }
+            }
+            busy.value = null
+            result.onSuccess(done).onFailure { message.value = "Couldn't make the sheet music file: ${it.message ?: it.javaClass.simpleName}" }
         }
     }
 

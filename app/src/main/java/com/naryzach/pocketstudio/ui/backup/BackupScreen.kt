@@ -53,6 +53,7 @@ import com.naryzach.pocketstudio.data.backup.RemoteFile
 import com.naryzach.pocketstudio.data.backup.SyncManager
 import com.naryzach.pocketstudio.data.backup.SyncTarget
 import com.naryzach.pocketstudio.data.settings.AutoBackup
+import com.naryzach.pocketstudio.ui.components.Collapsible
 import com.naryzach.pocketstudio.ui.components.Notice
 import com.naryzach.pocketstudio.ui.containerViewModel
 import com.naryzach.pocketstudio.ui.theme.studio
@@ -91,10 +92,10 @@ fun BackupScreen(onBack: () -> Unit) {
     ) { padding ->
         Column(
             Modifier.padding(padding).imePadding().fillMaxSize().verticalScroll(rememberScrollState()).padding(16.dp),
-            verticalArrangement = Arrangement.spacedBy(14.dp),
+            verticalArrangement = Arrangement.spacedBy(10.dp),
         ) {
             Text(
-                "Your recordings stay on this phone. A backup copies only what's new to your cloud folder and/or your NAS, so the second backup takes seconds, not hours. You can use both at once.",
+                "Recordings stay on this phone. A backup copies only what's new to your cloud folder and/or NAS, so the second one takes seconds.",
                 style = MaterialTheme.typography.bodyMedium, color = MaterialTheme.colorScheme.onSurfaceVariant,
             )
 
@@ -131,11 +132,13 @@ fun BackupScreen(onBack: () -> Unit) {
             }
 
             // ---- cloud folder
-            Card(colors = CardDefaults.cardColors(containerColor = MaterialTheme.colorScheme.surfaceContainerLow)) {
-                Column(Modifier.padding(16.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
+            Collapsible(
+                "Cloud folder", stateKey = "backup-folder",
+                summary = (if (settings.folder.uri.isBlank()) "Not set up" else settings.folder.label.ifBlank { "Selected folder" }) + (if (settings.folder.uri.isNotBlank() && !settings.folder.enabled) " (off)" else ""),
+            ) {
+                Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
                     Row(verticalAlignment = Alignment.CenterVertically) {
                         Column(Modifier.weight(1f)) {
-                            Text("Cloud folder", style = MaterialTheme.typography.titleMedium)
                             Text(
                                 if (settings.folder.uri.isBlank()) "Google Drive, Dropbox, OneDrive, Nextcloud, or any folder the file picker can reach."
                                 else settings.folder.label.ifBlank { "Selected folder" },
@@ -159,15 +162,17 @@ fun BackupScreen(onBack: () -> Unit) {
             }
 
             // ---- NAS
-            Card(colors = CardDefaults.cardColors(containerColor = MaterialTheme.colorScheme.surfaceContainerLow)) {
+            Collapsible(
+                "NAS (WebDAV)", stateKey = "backup-nas",
+                summary = if (settings.webDav.url.isBlank()) "Not set up" else settings.webDav.url.removePrefix("https://").removePrefix("http://").substringBefore('/') + (if (!settings.webDav.enabled) " (off)" else ""),
+            ) {
                 var url by remember { mutableStateOf(settings.webDav.url) }
                 var user by remember { mutableStateOf(settings.webDav.user) }
                 var folder by remember { mutableStateOf(settings.webDav.folder) }
                 var password by remember { mutableStateOf(vm.password()) }
-                Column(Modifier.padding(16.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
+                Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
                     Row(verticalAlignment = Alignment.CenterVertically) {
                         Column(Modifier.weight(1f)) {
-                            Text("NAS (WebDAV)", style = MaterialTheme.typography.titleMedium)
                             Text(
                                 "Synology, QNAP, TrueNAS, Unraid, OpenMediaVault and Nextcloud all offer WebDAV. Use the address you'd type in a browser, e.g. https://nas.local:5006",
                                 style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant,
@@ -213,9 +218,8 @@ fun BackupScreen(onBack: () -> Unit) {
             }
 
             // ---- schedule
-            Card(colors = CardDefaults.cardColors(containerColor = MaterialTheme.colorScheme.surfaceContainerLow)) {
-                Column(Modifier.padding(16.dp), verticalArrangement = Arrangement.spacedBy(4.dp)) {
-                    Text("Automatic backup", style = MaterialTheme.typography.titleMedium)
+            Collapsible("Automatic backup", stateKey = "backup-auto", summary = settings.autoBackup.label + if (settings.wifiOnly) " · Wi-Fi" else "") {
+                Column(verticalArrangement = Arrangement.spacedBy(4.dp)) {
                     AutoBackup.entries.forEach { option ->
                         Row(
                             Modifier.fillMaxWidth().clickable { vm.update { it.copy(autoBackup = option) } },
@@ -236,9 +240,8 @@ fun BackupScreen(onBack: () -> Unit) {
             }
 
             // ---- restore
-            Card(colors = CardDefaults.cardColors(containerColor = MaterialTheme.colorScheme.surfaceContainerLow)) {
-                Column(Modifier.padding(16.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
-                    Text("Restore", style = MaterialTheme.typography.titleMedium)
+            Collapsible("Restore", stateKey = "backup-restore", summary = "From your cloud folder or NAS") {
+                Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
                     Text(
                         "New phone, or lost something? This brings back every idea, take, lyric and note that isn't on this phone. It never overwrites or removes anything already here.",
                         style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant,

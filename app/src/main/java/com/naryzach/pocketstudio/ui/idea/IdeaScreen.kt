@@ -1,4 +1,4 @@
-@file:OptIn(ExperimentalMaterial3Api::class, ExperimentalFoundationApi::class)
+@file:OptIn(ExperimentalMaterial3Api::class, ExperimentalFoundationApi::class, ExperimentalLayoutApi::class)
 
 package com.naryzach.pocketstudio.ui.idea
 
@@ -9,6 +9,11 @@ import androidx.activity.result.contract.ActivityResultContracts
 import androidx.compose.foundation.ExperimentalFoundationApi
 import androidx.compose.foundation.combinedClickable
 import androidx.compose.foundation.layout.Arrangement
+import androidx.compose.foundation.layout.Box
+import androidx.compose.foundation.layout.ExperimentalLayoutApi
+import androidx.compose.foundation.layout.FlowRow
+import androidx.compose.foundation.layout.WindowInsets
+import androidx.compose.foundation.layout.isImeVisible
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.PaddingValues
 import androidx.compose.foundation.layout.Row
@@ -30,7 +35,7 @@ import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.automirrored.filled.ArrowBack
 import androidx.compose.material.icons.filled.Add
 import androidx.compose.material.icons.filled.Close
-import androidx.compose.material.icons.filled.Flag
+import androidx.compose.material.icons.filled.GraphicEq
 import androidx.compose.material.icons.filled.Mic
 import androidx.compose.material.icons.filled.MoreVert
 import androidx.compose.material.icons.filled.Pause
@@ -76,6 +81,7 @@ import androidx.compose.runtime.mutableIntStateOf
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.rememberUpdatedState
+import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
@@ -97,8 +103,11 @@ import com.naryzach.pocketstudio.data.Exported
 import com.naryzach.pocketstudio.data.db.MarkerEntity
 import com.naryzach.pocketstudio.data.db.TakeEntity
 import com.naryzach.pocketstudio.music.Chords
+import com.naryzach.pocketstudio.music.Score
+import com.naryzach.pocketstudio.music.ScoreCodec
 import com.naryzach.pocketstudio.music.TabCodec
 import com.naryzach.pocketstudio.music.TabDoc
+import com.naryzach.pocketstudio.ui.components.Collapsible
 import com.naryzach.pocketstudio.ui.components.EmptyState
 import com.naryzach.pocketstudio.ui.components.Waveform
 import com.naryzach.pocketstudio.ui.components.formatClock
@@ -110,7 +119,7 @@ import com.naryzach.pocketstudio.ui.containerViewModel
 import com.naryzach.pocketstudio.ui.theme.studio
 
 @Composable
-fun IdeaScreen(ideaId: String, onBack: () -> Unit, onRecord: (String) -> Unit) {
+fun IdeaScreen(ideaId: String, onBack: () -> Unit, onRecord: (String) -> Unit, onOpenStudio: (String) -> Unit) {
     val vm = containerViewModel<IdeaViewModel>(key = "idea-$ideaId") { IdeaViewModel(it, ideaId) }
     val idea by vm.idea.collectAsStateWithLifecycle()
     val takes by vm.takes.collectAsStateWithLifecycle()
@@ -119,7 +128,6 @@ fun IdeaScreen(ideaId: String, onBack: () -> Unit, onRecord: (String) -> Unit) {
     val player by vm.player.collectAsStateWithLifecycle()
     val busy by vm.busy.collectAsStateWithLifecycle()
     val message by vm.message.collectAsStateWithLifecycle()
-    val mixUi by vm.mixUi.collectAsStateWithLifecycle()
     val context = LocalContext.current
     val snackbar = remember { SnackbarHostState() }
 
@@ -134,6 +142,7 @@ fun IdeaScreen(ideaId: String, onBack: () -> Unit, onRecord: (String) -> Unit) {
     var bpmText by remember { mutableStateOf<String?>(null) }
     var keyText by remember { mutableStateOf<String?>(null) }
     var tabDoc by remember { mutableStateOf<TabDoc?>(null) }
+    var score by remember { mutableStateOf<Score?>(null) }
     LaunchedEffect(idea != null) {
         idea?.let {
             if (title == null) title = it.title
@@ -142,6 +151,7 @@ fun IdeaScreen(ideaId: String, onBack: () -> Unit, onRecord: (String) -> Unit) {
             if (bpmText == null) bpmText = if (it.bpm > 0) it.bpm.toString() else ""
             if (keyText == null) keyText = it.musicalKey
             if (tabDoc == null) tabDoc = TabCodec.decode(it.tabJson)
+            if (score == null) score = ScoreCodec.decode(it.scoreJson)
         }
     }
     val latestTitle by rememberUpdatedState(title)
@@ -203,78 +213,96 @@ fun IdeaScreen(ideaId: String, onBack: () -> Unit, onRecord: (String) -> Unit) {
                 Text(busy!!, Modifier.padding(horizontal = 16.dp), style = MaterialTheme.typography.labelMedium)
                 LinearProgressIndicator(Modifier.fillMaxWidth().padding(horizontal = 16.dp, vertical = 4.dp))
             }
-            // tempo, key and tags
-            Row(Modifier.padding(horizontal = 16.dp), horizontalArrangement = Arrangement.spacedBy(10.dp), verticalAlignment = Alignment.CenterVertically) {
-                OutlinedTextField(
-                    value = bpmText ?: "", onValueChange = { v -> bpmText = v.filter(Char::isDigit).take(3); vm.setMeta(bpmText?.toIntOrNull() ?: 0, keyText ?: "") },
-                    label = { Text("BPM") }, singleLine = true, modifier = Modifier.width(96.dp),
-                    keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Number),
+            // tempo, key and tags are not needed often: a small line up here when they're filled in, the fields themselves at the bottom
+            val info = listOfNotNull(
+                bpmText?.toIntOrNull()?.takeIf { it > 0 }?.let { "$it BPM" },
+                keyText?.takeIf { it.isNotBlank() },
+                tags.takeIf { it.isNotEmpty() }?.joinToString(" ") { "#$it" },
+            ).joinToString("  ·  ")
+            if (info.isNotEmpty()) {
+                Text(
+                    info, style = MaterialTheme.typography.labelMedium, color = MaterialTheme.colorScheme.onSurfaceVariant,
+                    maxLines = 1, overflow = TextOverflow.Ellipsis, modifier = Modifier.padding(horizontal = 16.dp).padding(bottom = 4.dp),
                 )
-                OutlinedTextField(
-                    value = keyText ?: "", onValueChange = { v -> keyText = v.take(8); vm.setMeta(bpmText?.toIntOrNull() ?: 0, keyText ?: "") },
-                    label = { Text("Key") }, singleLine = true, modifier = Modifier.width(96.dp),
-                )
-            }
-            LazyRow(
-                contentPadding = PaddingValues(horizontal = 16.dp, vertical = 8.dp), horizontalArrangement = Arrangement.spacedBy(8.dp),
-            ) {
-                items(tags, key = { it }) { tag ->
-                    InputChip(
-                        selected = false, onClick = { vm.removeTag(tag) }, label = { Text("#$tag") },
-                        trailingIcon = { Icon(Icons.Filled.Close, "Remove tag $tag", Modifier.width(16.dp)) },
-                    )
-                }
-                item { AssistChip(onClick = { addingTag = true }, label = { Text("Tag") }, leadingIcon = { Icon(Icons.Filled.Add, null, Modifier.width(18.dp)) }) }
             }
             TabRow(selectedTabIndex = tab) {
-                listOf("Takes", "Lyrics", "Tab", "Notes").forEachIndexed { i, label ->
+                listOf("Takes", "Lyrics", "Music", "Notes").forEachIndexed { i, label ->
                     Tab(selected = tab == i, onClick = { tab = i }, text = { Text(if (i == 0 && takes.isNotEmpty()) "Takes (${takes.size})" else label) })
                 }
             }
-            when (tab) {
-                0 -> TakesTab(
-                    takes = takes, markers = markers, player = player,
-                    onRecord = { onRecord(ideaId) },
-                    onImport = { importer.launch(arrayOf("audio/*")) },
-                    onPlay = vm::togglePlay, onSeek = vm::seekFraction, onSeekMs = vm::seekTo,
-                    onSpeed = vm::setSpeed, onLoopPoint = vm::markLoopPoint, onToggleLoop = vm::toggleLoop, onClearLoop = vm::clearLoop,
-                    onAddMarker = vm::addMarker, onDeleteMarker = vm::deleteMarker, onRenameMarker = vm::renameMarker,
-                    onRename = vm::renameTake, onNote = vm::setTakeNote, onDelete = vm::deleteTake,
-                    onShare = { take, m4a -> vm.exportTake(take, m4a, ::share) },
-                    onSaveCopy = { take, m4a -> vm.exportTake(take, m4a) { pendingSave = it; saveLauncher.launch(it.displayName) } },
-                    mixLayers = takes.count { it.inMix }, reverb = idea?.reverb ?: 0, mixUi = mixUi,
-                    mixPlayer = player.takeIf { it.takeId == vm.mixPlayerId },
-                    onReverb = vm::setReverb, onPlayMix = vm::playMix, onSeekMix = vm::seekMix, onSaveMix = vm::saveMixAsTake,
-                    onShareMix = { m4a -> vm.exportMix(m4a, ::share) },
-                    onMix = vm::setTakeMix, onTrim = vm::trimTake,
-                    onNeedLoop = { vm.tell("Mark a loop on the waveform first (Loop from here, then To here), then trim to it.") },
-                )
-                1 -> LyricsPane(
-                    value = lyrics, onChange = { lyrics = it; vm.onLyrics(it.text) },
-                    capo = idea?.capo ?: 0, onCapo = vm::setCapo, musicalKey = keyText.orEmpty(),
-                    onTranspose = { semitones ->
-                        lyrics?.let { cur ->
-                            val moved = TextFieldValue(Chords.transposeText(cur.text, semitones), cur.selection)
-                            lyrics = moved
-                            vm.onLyrics(moved.text)
+            Box(Modifier.weight(1f).fillMaxWidth()) {
+                when (tab) {
+                    0 -> TakesTab(
+                        takes = takes, player = player,
+                        onRecord = { onRecord(ideaId) },
+                        onImport = { importer.launch(arrayOf("audio/*")) },
+                        onOpenStudio = { onOpenStudio(ideaId) },
+                        onPlay = vm::togglePlay, onSeek = vm::seekFraction,
+                        onRename = vm::renameTake, onNote = vm::setTakeNote, onDelete = vm::deleteTake,
+                        onShare = { take, m4a -> vm.exportTake(take, m4a, ::share) },
+                        onSaveCopy = { take, m4a -> vm.exportTake(take, m4a) { pendingSave = it; saveLauncher.launch(it.displayName) } },
+                    )
+                    1 -> LyricsPane(
+                        value = lyrics, onChange = { lyrics = it; vm.onLyrics(it.text) },
+                        capo = idea?.capo ?: 0, onCapo = vm::setCapo, musicalKey = keyText.orEmpty(),
+                        onTranspose = { semitones ->
+                            lyrics?.let { cur ->
+                                val moved = TextFieldValue(Chords.transposeText(cur.text, semitones), cur.selection)
+                                lyrics = moved
+                                vm.onLyrics(moved.text)
+                            }
+                            // the key moves with the song (a key written as a chord name, like Am, is transposed too)
+                            keyText = keyText?.let { Chords.transpose(it, semitones) }
+                            vm.setMeta(bpmText?.toIntOrNull() ?: 0, keyText.orEmpty())
+                        },
+                        sessionChords = remember(idea?.chordSet) { idea?.chordSet.orEmpty().split(' ').filter { it.isNotBlank() } },
+                        onSessionChords = vm::setChordSet,
+                    )
+                    2 -> MusicTab(
+                        tabDoc = tabDoc,
+                        onTab = { tabDoc = it; vm.onTab(TabCodec.encode(it)) },
+                        onShareTabText = { text ->
+                            val send = Intent(Intent.ACTION_SEND).setType("text/plain").putExtra(Intent.EXTRA_TEXT, text)
+                            try { context.startActivity(Intent.createChooser(send, "Share tab")) } catch (_: ActivityNotFoundException) { }
+                        },
+                        score = score,
+                        onScore = { score = it; vm.onScore(ScoreCodec.encode(it)) },
+                        onShareScore = { perLine, pdf -> score?.let { vm.exportScore(it, perLine, pdf, ::share) } },
+                    )
+                    else -> TextTab(
+                        value = notes, hint = "Gear settings, ideas to try, who to send it to...",
+                        onChange = { notes = it; vm.onNotes(it.text) },
+                    )
+                }
+            }
+            // out of the way while the keyboard is up, so the lyrics or notes being typed keep the room (unless it's these fields being typed in)
+            var detailsFocused by remember { mutableStateOf(false) }
+            if (!WindowInsets.isImeVisible || detailsFocused) {
+                Collapsible(
+                    "Details", Modifier.padding(horizontal = 16.dp, vertical = 6.dp),
+                    summary = info.ifEmpty { "BPM, key, tags" }, stateKey = "details-$ideaId",
+                ) {
+                    Row(horizontalArrangement = Arrangement.spacedBy(10.dp), verticalAlignment = Alignment.CenterVertically) {
+                        OutlinedTextField(
+                            value = bpmText ?: "", onValueChange = { v -> bpmText = v.filter(Char::isDigit).take(3); vm.setMeta(bpmText?.toIntOrNull() ?: 0, keyText ?: "") },
+                            label = { Text("BPM") }, singleLine = true, modifier = Modifier.weight(1f).onFocusChanged { detailsFocused = it.isFocused },
+                            keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Number),
+                        )
+                        OutlinedTextField(
+                            value = keyText ?: "", onValueChange = { v -> keyText = v.take(8); vm.setMeta(bpmText?.toIntOrNull() ?: 0, keyText ?: "") },
+                            label = { Text("Key") }, singleLine = true, modifier = Modifier.weight(1f).onFocusChanged { detailsFocused = it.isFocused },
+                        )
+                    }
+                    FlowRow(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                        tags.forEach { tag ->
+                            InputChip(
+                                selected = false, onClick = { vm.removeTag(tag) }, label = { Text("#$tag") },
+                                trailingIcon = { Icon(Icons.Filled.Close, "Remove tag $tag", Modifier.width(16.dp)) },
+                            )
                         }
-                        // the key moves with the song (a key written as a chord name, like Am, is transposed too)
-                        keyText = keyText?.let { Chords.transpose(it, semitones) }
-                        vm.setMeta(bpmText?.toIntOrNull() ?: 0, keyText.orEmpty())
-                    },
-                )
-                2 -> TabTab(
-                    doc = tabDoc,
-                    onChange = { tabDoc = it; vm.onTab(TabCodec.encode(it)) },
-                    onShareText = { text ->
-                        val send = Intent(Intent.ACTION_SEND).setType("text/plain").putExtra(Intent.EXTRA_TEXT, text)
-                        try { context.startActivity(Intent.createChooser(send, "Share tab")) } catch (_: ActivityNotFoundException) { }
-                    },
-                )
-                else -> TextTab(
-                    value = notes, hint = "Gear settings, ideas to try, who to send it to...",
-                    onChange = { notes = it; vm.onNotes(it.text) },
-                )
+                        AssistChip(onClick = { addingTag = true }, label = { Text("Tag") }, leadingIcon = { Icon(Icons.Filled.Add, null, Modifier.width(18.dp)) })
+                    }
+                }
             }
         }
     }
@@ -289,236 +317,47 @@ fun IdeaScreen(ideaId: String, onBack: () -> Unit, onRecord: (String) -> Unit) {
 
 // ---- takes --------------------------------------------------------------------------------------------------
 
+/** The session's recordings: play, name, share. Mixing, looping and trimming live in the Studio tab. */
 @Composable
 private fun TakesTab(
     takes: List<TakeEntity>,
-    markers: List<MarkerEntity>,
     player: PlayerState,
     onRecord: () -> Unit,
     onImport: () -> Unit,
+    onOpenStudio: () -> Unit,
     onPlay: (TakeEntity) -> Unit,
     onSeek: (TakeEntity, Float) -> Unit,
-    onSeekMs: (TakeEntity, Long) -> Unit,
-    onSpeed: (Float) -> Unit,
-    onLoopPoint: () -> Unit,
-    onToggleLoop: () -> Unit,
-    onClearLoop: () -> Unit,
-    onAddMarker: (TakeEntity, String) -> Unit,
-    onDeleteMarker: (MarkerEntity) -> Unit,
-    onRenameMarker: (MarkerEntity, String) -> Unit,
     onRename: (TakeEntity, String) -> Unit,
     onNote: (TakeEntity, String) -> Unit,
     onDelete: (TakeEntity) -> Unit,
     onShare: (TakeEntity, Boolean) -> Unit,
     onSaveCopy: (TakeEntity, Boolean) -> Unit,
-    mixLayers: Int,
-    reverb: Int,
-    mixUi: IdeaViewModel.MixUi,
-    mixPlayer: PlayerState?,
-    onReverb: (Int) -> Unit,
-    onPlayMix: () -> Unit,
-    onSeekMix: (Float) -> Unit,
-    onSaveMix: () -> Unit,
-    onShareMix: (Boolean) -> Unit,
-    onMix: (TakeEntity, Float, Float, Boolean, Int) -> Unit,
-    onTrim: (TakeEntity, Long, Long, Int, Int) -> Unit,
-    onNeedLoop: () -> Unit,
 ) {
     LazyColumn(
-        contentPadding = PaddingValues(start = 16.dp, end = 16.dp, top = 12.dp, bottom = 32.dp),
-        verticalArrangement = Arrangement.spacedBy(12.dp),
+        contentPadding = PaddingValues(start = 16.dp, end = 16.dp, top = 10.dp, bottom = 24.dp),
+        verticalArrangement = Arrangement.spacedBy(10.dp),
     ) {
         item {
-            Row(horizontalArrangement = Arrangement.spacedBy(10.dp)) {
+            Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
                 Button(
                     onClick = onRecord, modifier = Modifier.weight(1f),
                     colors = ButtonDefaults.buttonColors(containerColor = MaterialTheme.studio.record, contentColor = MaterialTheme.studio.onRecord),
                 ) { Icon(Icons.Filled.Mic, null); Spacer(Modifier.width(8.dp)); Text(if (takes.isEmpty()) "Record" else "New take", maxLines = 1) }
-                OutlinedButton(onClick = onImport) { Icon(Icons.Filled.Upload, null); Spacer(Modifier.width(8.dp)); Text("Import") }
+                OutlinedButton(onClick = onImport) { Icon(Icons.Filled.Upload, null); Spacer(Modifier.width(6.dp)); Text("Import") }
+                if (takes.isNotEmpty()) OutlinedButton(onClick = onOpenStudio) { Icon(Icons.Filled.GraphicEq, null); Spacer(Modifier.width(6.dp)); Text("Studio") }
             }
         }
         if (takes.isEmpty()) {
             item { Text("No recordings yet. Record one, or import a voice memo or demo you already have.", color = MaterialTheme.colorScheme.onSurfaceVariant) }
-        } else {
-            item {
-                MixCard(
-                    layers = mixLayers, reverb = reverb, ui = mixUi, player = mixPlayer,
-                    onReverb = onReverb, onPlay = onPlayMix, onSeek = onSeekMix, onSaveAsTake = onSaveMix, onShare = onShareMix,
-                )
-            }
         }
         items(takes, key = { it.id }) { take ->
             TakeCard(
-                take = take, markers = markers.filter { it.takeId == take.id },
-                player = if (player.takeId == take.id) player else null,
-                onPlay = { onPlay(take) }, onSeek = { onSeek(take, it) }, onSeekMs = { onSeekMs(take, it) },
-                onSpeed = onSpeed, onLoopPoint = onLoopPoint, onToggleLoop = onToggleLoop, onClearLoop = onClearLoop,
-                onAddMarker = { onAddMarker(take, it) }, onDeleteMarker = onDeleteMarker, onRenameMarker = onRenameMarker,
+                take = take, markers = emptyList(), player = if (player.takeId == take.id) player else null, mode = TakeMode.Basic,
+                onPlay = { onPlay(take) }, onSeek = { onSeek(take, it) }, onSeekMs = {},
                 onRename = { onRename(take, it) }, onNote = { onNote(take, it) }, onDelete = { onDelete(take) },
                 onShare = { onShare(take, it) }, onSaveCopy = { onSaveCopy(take, it) },
-                onMix = { v, p, m, o -> onMix(take, v, p, m, o) },
-                onTrim = { s, e, fi, fo -> onTrim(take, s, e, fi, fo) },
-                onNeedLoop = onNeedLoop,
             )
         }
-    }
-}
-
-@Composable
-private fun TakeCard(
-    take: TakeEntity,
-    markers: List<MarkerEntity>,
-    player: PlayerState?,
-    onPlay: () -> Unit,
-    onSeek: (Float) -> Unit,
-    onSeekMs: (Long) -> Unit,
-    onSpeed: (Float) -> Unit,
-    onLoopPoint: () -> Unit,
-    onToggleLoop: () -> Unit,
-    onClearLoop: () -> Unit,
-    onAddMarker: (String) -> Unit,
-    onDeleteMarker: (MarkerEntity) -> Unit,
-    onRenameMarker: (MarkerEntity, String) -> Unit,
-    onRename: (String) -> Unit,
-    onNote: (String) -> Unit,
-    onDelete: () -> Unit,
-    onShare: (Boolean) -> Unit,
-    onSaveCopy: (Boolean) -> Unit,
-    onMix: (Float, Float, Boolean, Int) -> Unit,
-    onTrim: (Long, Long, Int, Int) -> Unit,
-    onNeedLoop: () -> Unit,
-) {
-    var trimming by remember { mutableStateOf(false) }
-    var menu by remember { mutableStateOf(false) }
-    var renaming by remember { mutableStateOf(false) }
-    var noting by remember { mutableStateOf(false) }
-    var confirmDelete by remember { mutableStateOf(false) }
-    var markerDialog by remember { mutableStateOf(false) }
-    var editingMarker by remember { mutableStateOf<MarkerEntity?>(null) }
-    val peaks = remember(take.peaks) { Peaks.heights(take.peaks) }
-    val active = player != null
-    val duration = (player?.durationMs?.takeIf { it > 0 } ?: take.durationMs).coerceAtLeast(1)
-    val position = player?.positionMs ?: 0L
-    val isWav = take.fileName.endsWith(".wav", ignoreCase = true)
-
-    Card(colors = CardDefaults.cardColors(containerColor = MaterialTheme.colorScheme.surfaceContainerLow)) {
-        Column(Modifier.padding(14.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
-            Row(verticalAlignment = Alignment.CenterVertically) {
-                Column(Modifier.weight(1f)) {
-                    Text(take.label, style = MaterialTheme.typography.titleMedium, maxLines = 1, overflow = TextOverflow.Ellipsis)
-                    Text(
-                        listOf(formatDuration(take.durationMs), formatSize(take.sizeBytes), formatDate(take.createdAt)).joinToString(" · "),
-                        style = MaterialTheme.typography.labelMedium, color = MaterialTheme.colorScheme.onSurfaceVariant,
-                    )
-                }
-                if (take.clipped) Text("Clipped", style = MaterialTheme.typography.labelMedium, color = MaterialTheme.studio.warn, modifier = Modifier.padding(end = 4.dp))
-                IconButton(onClick = { menu = true }) { Icon(Icons.Filled.MoreVert, "Take options") }
-                DropdownMenu(expanded = menu, onDismissRequest = { menu = false }) {
-                    DropdownMenuItem(text = { Text("Rename") }, onClick = { menu = false; renaming = true })
-                    DropdownMenuItem(text = { Text(if (take.note.isBlank()) "Add a note" else "Edit note") }, onClick = { menu = false; noting = true })
-                    DropdownMenuItem(text = { Text(if (isWav) "Share as WAV (full quality)" else "Share") }, onClick = { menu = false; onShare(false) })
-                    if (isWav) DropdownMenuItem(text = { Text("Share as M4A (small)") }, onClick = { menu = false; onShare(true) })
-                    DropdownMenuItem(text = { Text(if (isWav) "Save a WAV copy..." else "Save a copy...") }, onClick = { menu = false; onSaveCopy(false) })
-                    if (isWav) DropdownMenuItem(text = { Text("Save an M4A copy...") }, onClick = { menu = false; onSaveCopy(true) })
-                    DropdownMenuItem(text = { Text("Trim to the loop...") }, onClick = {
-                        menu = false
-                        if (player?.loopStartMs != null && player.loopEndMs != null) trimming = true else onNeedLoop()
-                    })
-                    DropdownMenuItem(text = { Text("Delete take") }, onClick = { menu = false; confirmDelete = true })
-                }
-            }
-            if (take.note.isNotBlank()) Text(take.note, style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
-
-            Waveform(
-                heights = peaks, progress = if (active) position.toFloat() / duration else 0f, height = 64.dp,
-                loopStart = player?.loopStartMs?.let { it.toFloat() / duration }, loopEnd = player?.loopEndMs?.let { it.toFloat() / duration },
-                markers = markers.map { it.positionMs.toFloat() / take.durationMs.coerceAtLeast(1) },
-                onSeek = onSeek,
-            )
-
-            Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(10.dp)) {
-                FilledIconButton(onClick = onPlay) {
-                    Icon(if (player?.playing == true) Icons.Filled.Pause else Icons.Filled.PlayArrow, if (player?.playing == true) "Pause" else "Play")
-                }
-                Text(
-                    "${formatPosition(position, take.durationMs)} / ${formatDuration(take.durationMs)}",
-                    style = MaterialTheme.typography.bodyMedium, modifier = Modifier.weight(1f),
-                )
-                if (active) {
-                    TextButton(onClick = { markerDialog = true }, contentPadding = PaddingValues(horizontal = 8.dp)) {
-                        Icon(Icons.Filled.Flag, null, Modifier.width(18.dp)); Spacer(Modifier.width(4.dp)); Text("Marker")
-                    }
-                }
-            }
-            if (player != null) {
-                Row(horizontalArrangement = Arrangement.spacedBy(8.dp), verticalAlignment = Alignment.CenterVertically) {
-                    listOf(0.5f to "½×", 0.75f to "¾×", 1f to "1×").forEach { (speed, label) ->
-                        FilterChip(selected = player.speed == speed, onClick = { onSpeed(speed) }, label = { Text(label, maxLines = 1) })
-                    }
-                    Spacer(Modifier.weight(1f))
-                    // tap once to mark where the loop starts, again for where it ends, then it toggles on and off
-                    val loopLabel = when {
-                        player.loopStartMs == null -> "Loop from here"
-                        player.loopEndMs == null -> "To here"
-                        else -> if (player.loopOn) "Loop on" else "Loop off"
-                    }
-                    FilterChip(
-                        selected = player.loopOn,
-                        onClick = { if (player.loopStartMs != null && player.loopEndMs != null) onToggleLoop() else onLoopPoint() },
-                        label = { Text(loopLabel, maxLines = 1) }, leadingIcon = { Icon(Icons.Filled.Repeat, null, Modifier.width(18.dp)) },
-                    )
-                    if (player.loopStartMs != null) IconButton(onClick = onClearLoop) { Icon(Icons.Filled.Close, "Clear loop") }
-                }
-            }
-            if (markers.isNotEmpty()) {
-                LazyRow(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-                    items(markers, key = { it.id }) { m ->
-                        // tap to jump there, long-press to rename, x to remove
-                        Surface(shape = RoundedCornerShape(10.dp), color = MaterialTheme.colorScheme.surfaceContainerHigh) {
-                            Row(
-                                Modifier.combinedClickable(onClick = { onSeekMs(m.positionMs) }, onLongClick = { editingMarker = m }).padding(start = 12.dp),
-                                verticalAlignment = Alignment.CenterVertically,
-                            ) {
-                                Text("${m.label}  ${formatClock(m.positionMs)}", style = MaterialTheme.typography.labelLarge)
-                                IconButton(onClick = { onDeleteMarker(m) }, modifier = Modifier.size(32.dp)) {
-                                    Icon(Icons.Filled.Close, "Delete marker ${m.label}", Modifier.size(16.dp))
-                                }
-                            }
-                        }
-                    }
-                }
-            }
-            MixControls(take, onChange = onMix)
-        }
-    }
-
-    if (trimming && player?.loopStartMs != null && player.loopEndMs != null) {
-        TrimDialog(
-            startMs = player.loopStartMs, endMs = player.loopEndMs,
-            onConfirm = { fadeIn, fadeOut -> trimming = false; onTrim(player.loopStartMs, player.loopEndMs, fadeIn, fadeOut) },
-            onDismiss = { trimming = false },
-        )
-    }
-    if (renaming) TextPromptDialog("Rename take", "Name", take.label, "Save", { onRename(it); renaming = false }, { renaming = false })
-    if (noting) TextPromptDialog("Note for this take", "Note", take.note, "Save", { onNote(it); noting = false }, { noting = false }, allowEmpty = true, singleLine = false)
-    if (confirmDelete) {
-        AlertDialog(
-            onDismissRequest = { confirmDelete = false },
-            title = { Text("Delete this take?") },
-            text = { Text("\"${take.label}\" and its audio file will be removed from this phone. A backup copy, if you made one, is not touched.") },
-            confirmButton = { TextButton(onClick = { confirmDelete = false; onDelete() }) { Text("Delete") } },
-            dismissButton = { TextButton(onClick = { confirmDelete = false }) { Text("Cancel") } },
-        )
-    }
-    if (markerDialog) {
-        TextPromptDialog(
-            "Name this spot", "Marker", "Mark ${markers.size + 1}", "Add",
-            { onAddMarker(it); markerDialog = false }, { markerDialog = false },
-        )
-    }
-    if (editingMarker != null) {
-        val m = editingMarker!!
-        TextPromptDialog("Rename marker", "Name", m.label, "Save", { onRenameMarker(m, it); editingMarker = null }, { editingMarker = null })
     }
 }
 
@@ -550,6 +389,40 @@ private fun TabTab(doc: TabDoc?, onChange: (TabDoc) -> Unit, onShareText: (Strin
         )
     } else {
         TabEditor(doc = doc, onChange = onChange, onShareText = onShareText)
+    }
+}
+
+/** The Music tab: guitar tab or piano sheet music, whichever has something in it (guitar when both are empty). */
+@Composable
+private fun MusicTab(
+    tabDoc: TabDoc?,
+    onTab: (TabDoc) -> Unit,
+    onShareTabText: (String) -> Unit,
+    score: Score?,
+    onScore: (Score) -> Unit,
+    onShareScore: (Int, Boolean) -> Unit,
+) {
+    var chosen by rememberSaveable { mutableStateOf(-1) }
+    val automatic = if (tabDoc != null && !tabDoc.isEmpty) 0 else if (score != null && !score.isEmpty) 1 else 0
+    val shown = if (chosen == -1) automatic else chosen
+    Column(Modifier.fillMaxSize()) {
+        Row(Modifier.padding(horizontal = 16.dp, vertical = 4.dp), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+            FilterChip(selected = shown == 0, onClick = { chosen = 0 }, label = { Text("Guitar tab") })
+            FilterChip(selected = shown == 1, onClick = { chosen = 1 }, label = { Text("Piano") })
+        }
+        Box(Modifier.weight(1f).fillMaxWidth()) {
+            if (shown == 0) {
+                TabTab(doc = tabDoc, onChange = onTab, onShareText = onShareTabText)
+            } else if (score == null) {
+                EmptyState(
+                    title = "No sheet music yet",
+                    message = "Write the right and left hand on a grand staff, and share it as a picture or a PDF.",
+                    action = { Button(onClick = { onScore(Score.blank()) }) { Text("Start a score") } },
+                )
+            } else {
+                ScoreEditor(score = score, onChange = onScore, onShare = onShareScore, modifier = Modifier.fillMaxSize())
+            }
+        }
     }
 }
 

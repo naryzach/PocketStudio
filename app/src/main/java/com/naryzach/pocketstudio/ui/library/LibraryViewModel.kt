@@ -1,6 +1,5 @@
 package com.naryzach.pocketstudio.ui.library
 
-import android.net.Uri
 import androidx.lifecycle.ViewModel
 import androidx.lifecycle.viewModelScope
 import com.naryzach.pocketstudio.AppContainer
@@ -23,11 +22,10 @@ class LibraryViewModel(private val c: AppContainer) : ViewModel() {
     val query = MutableStateFlow("")
     val tagFilter = MutableStateFlow<String?>(null)
     val favoritesOnly = MutableStateFlow(false)
-    val showTrash = MutableStateFlow(false)
 
     /** Null until the first load, so the screen can tell "still loading" from "nothing here". */
-    val rows: StateFlow<List<IdeaRow>?> = combine(query.debounce(150), showTrash) { q, trash -> q to trash }
-        .flatMapLatest { (q, trash) -> c.repo.rows(q, trash) }
+    val rows: StateFlow<List<IdeaRow>?> = query.debounce(150)
+        .flatMapLatest { q -> c.repo.rows(q, false) }
         .combine(tagFilter) { rows, tag -> if (tag == null) rows else rows.filter { r -> r.tagsCsv?.split(',')?.contains(tag) == true } }
         .combine(favoritesOnly) { rows, fav -> if (fav) rows.filter { it.favorite } else rows }
         .stateIn(viewModelScope, SharingStarted.WhileSubscribed(5000), null)
@@ -37,17 +35,6 @@ class LibraryViewModel(private val c: AppContainer) : ViewModel() {
 
     fun toggleFavorite(row: IdeaRow) { viewModelScope.launch { c.repo.setFavorite(row.id, !row.favorite) } }
 
-    fun trash(row: IdeaRow, then: () -> Unit = {}) { viewModelScope.launch { c.player.release(); c.repo.trash(row.id); then() } }
+    fun trash(row: IdeaRow) { viewModelScope.launch { c.player.release(); c.repo.trash(row.id) } }
     fun restore(row: IdeaRow) { viewModelScope.launch { c.repo.restore(row.id) } }
-    fun deleteForever(row: IdeaRow) { viewModelScope.launch { c.player.release(); c.repo.deleteForever(row.id) } }
-
-    /** Imports each picked audio file as its own idea. [done] gets the ids that worked and the number that didn't. */
-    fun import(uris: List<Uri>, done: (List<String>, Int) -> Unit) {
-        viewModelScope.launch {
-            val ok = ArrayList<String>()
-            var failed = 0
-            for (u in uris) c.repo.importAudio(null, u).onSuccess { ok.add(it.ideaId) }.onFailure { failed++ }
-            done(ok, failed)
-        }
-    }
 }

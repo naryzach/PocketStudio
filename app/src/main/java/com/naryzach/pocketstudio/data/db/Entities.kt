@@ -28,6 +28,21 @@ data class IdeaEntity(
     @ColumnInfo(defaultValue = "''") val tabJson: String = "",
     /** One-knob reverb on the mix, 0..100. */
     @ColumnInfo(defaultValue = "0") val reverb: Int = 0,
+    /** Chords picked for this session, space separated ("Am G C F"). Empty means "show the main chords for the key". */
+    @ColumnInfo(defaultValue = "''") val chordSet: String = "",
+    /** The piano score as JSON (see [com.naryzach.pocketstudio.music.ScoreCodec]); empty when there is none. */
+    @ColumnInfo(defaultValue = "''") val scoreJson: String = "",
+)
+
+/** A chord diagram the person made or changed. Several can share a name; they are offered before the built-in fingerings. */
+@Entity(tableName = "custom_chords", indices = [Index("name")])
+data class CustomChordEntity(
+    @PrimaryKey val id: String,
+    val name: String,
+    /** "-1,3,2,0,1,0": low E to high e, -1 muted, 0 open, otherwise the fret. */
+    val frets: String,
+    val baseFret: Int,
+    val createdAt: Long,
 )
 
 @Entity(
