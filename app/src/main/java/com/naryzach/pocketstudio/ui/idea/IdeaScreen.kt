@@ -3,6 +3,7 @@
 package com.naryzach.pocketstudio.ui.idea
 
 import android.content.ActivityNotFoundException
+import android.content.Intent
 import androidx.activity.compose.rememberLauncherForActivityResult
 import androidx.activity.result.contract.ActivityResultContracts
 import androidx.compose.foundation.ExperimentalFoundationApi
@@ -95,14 +96,16 @@ import com.naryzach.pocketstudio.audio.Peaks
 import com.naryzach.pocketstudio.data.Exported
 import com.naryzach.pocketstudio.data.db.MarkerEntity
 import com.naryzach.pocketstudio.data.db.TakeEntity
+import com.naryzach.pocketstudio.music.Chords
+import com.naryzach.pocketstudio.music.TabCodec
+import com.naryzach.pocketstudio.music.TabDoc
+import com.naryzach.pocketstudio.ui.components.EmptyState
 import com.naryzach.pocketstudio.ui.components.Waveform
 import com.naryzach.pocketstudio.ui.components.formatClock
 import com.naryzach.pocketstudio.ui.components.formatDate
 import com.naryzach.pocketstudio.ui.components.formatSize
 import com.naryzach.pocketstudio.ui.containerViewModel
 import com.naryzach.pocketstudio.ui.theme.studio
-
-private val SECTIONS = listOf("Intro", "Verse", "Pre-chorus", "Chorus", "Bridge", "Outro")
 
 @Composable
 fun IdeaScreen(ideaId: String, onBack: () -> Unit, onRecord: (String) -> Unit) {
@@ -127,6 +130,7 @@ fun IdeaScreen(ideaId: String, onBack: () -> Unit, onRecord: (String) -> Unit) {
     var notes by remember { mutableStateOf<TextFieldValue?>(null) }
     var bpmText by remember { mutableStateOf<String?>(null) }
     var keyText by remember { mutableStateOf<String?>(null) }
+    var tabDoc by remember { mutableStateOf<TabDoc?>(null) }
     LaunchedEffect(idea != null) {
         idea?.let {
             if (title == null) title = it.title
@@ -134,6 +138,7 @@ fun IdeaScreen(ideaId: String, onBack: () -> Unit, onRecord: (String) -> Unit) {
             if (notes == null) notes = TextFieldValue(it.notes)
             if (bpmText == null) bpmText = if (it.bpm > 0) it.bpm.toString() else ""
             if (keyText == null) keyText = it.musicalKey
+            if (tabDoc == null) tabDoc = TabCodec.decode(it.tabJson)
         }
     }
     val latestTitle by rememberUpdatedState(title)
@@ -219,7 +224,7 @@ fun IdeaScreen(ideaId: String, onBack: () -> Unit, onRecord: (String) -> Unit) {
                 item { AssistChip(onClick = { addingTag = true }, label = { Text("Tag") }, leadingIcon = { Icon(Icons.Filled.Add, null, Modifier.width(18.dp)) }) }
             }
             TabRow(selectedTabIndex = tab) {
-                listOf("Takes", "Lyrics", "Notes").forEachIndexed { i, label ->
+                listOf("Takes", "Lyrics", "Tab", "Notes").forEachIndexed { i, label ->
                     Tab(selected = tab == i, onClick = { tab = i }, text = { Text(if (i == 0 && takes.isNotEmpty()) "Takes (${takes.size})" else label) })
                 }
             }
@@ -235,15 +240,31 @@ fun IdeaScreen(ideaId: String, onBack: () -> Unit, onRecord: (String) -> Unit) {
                     onShare = { take, m4a -> vm.exportTake(take, m4a, ::share) },
                     onSaveCopy = { take, m4a -> vm.exportTake(take, m4a) { pendingSave = it; saveLauncher.launch(it.displayName) } },
                 )
-                1 -> TextTab(
-                    value = lyrics, hint = "Write lyrics here. Anything you type is saved as you go.",
-                    onChange = { lyrics = it; vm.onLyrics(it.text) },
-                    sections = true,
+                1 -> LyricsPane(
+                    value = lyrics, onChange = { lyrics = it; vm.onLyrics(it.text) },
+                    capo = idea?.capo ?: 0, onCapo = vm::setCapo, musicalKey = keyText.orEmpty(),
+                    onTranspose = { semitones ->
+                        lyrics?.let { cur ->
+                            val moved = TextFieldValue(Chords.transposeText(cur.text, semitones), cur.selection)
+                            lyrics = moved
+                            vm.onLyrics(moved.text)
+                        }
+                        // the key moves with the song (a key written as a chord name, like Am, is transposed too)
+                        keyText = keyText?.let { Chords.transpose(it, semitones) }
+                        vm.setMeta(bpmText?.toIntOrNull() ?: 0, keyText.orEmpty())
+                    },
+                )
+                2 -> TabTab(
+                    doc = tabDoc,
+                    onChange = { tabDoc = it; vm.onTab(TabCodec.encode(it)) },
+                    onShareText = { text ->
+                        val send = Intent(Intent.ACTION_SEND).setType("text/plain").putExtra(Intent.EXTRA_TEXT, text)
+                        try { context.startActivity(Intent.createChooser(send, "Share tab")) } catch (_: ActivityNotFoundException) { }
+                    },
                 )
                 else -> TextTab(
-                    value = notes, hint = "Chords, gear settings, ideas to try, who to send it to...",
+                    value = notes, hint = "Gear settings, ideas to try, who to send it to...",
                     onChange = { notes = it; vm.onNotes(it.text) },
-                    sections = false,
                 )
             }
         }
@@ -457,16 +478,9 @@ private fun TakeCard(
 // ---- lyrics and notes --------------------------------------------------------------------------------------
 
 @Composable
-private fun TextTab(value: TextFieldValue?, hint: String, onChange: (TextFieldValue) -> Unit, sections: Boolean) {
+private fun TextTab(value: TextFieldValue?, hint: String, onChange: (TextFieldValue) -> Unit) {
     if (value == null) return
     Column(Modifier.fillMaxSize().padding(horizontal = 16.dp, vertical = 8.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
-        if (sections) {
-            LazyRow(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-                items(SECTIONS) { name ->
-                    AssistChip(onClick = { onChange(insertSection(value, name)) }, label = { Text("+ $name") })
-                }
-            }
-        }
         OutlinedTextField(
             value = value, onValueChange = onChange, placeholder = { Text(hint) },
             textStyle = MaterialTheme.typography.bodyLarge,
@@ -478,14 +492,18 @@ private fun TextTab(value: TextFieldValue?, hint: String, onChange: (TextFieldVa
     }
 }
 
-/** Puts a "[Verse]" heading at the cursor, on its own line, and leaves the cursor underneath it. */
-private fun insertSection(v: TextFieldValue, name: String): TextFieldValue {
-    val at = v.selection.start.coerceIn(0, v.text.length)
-    val before = v.text.substring(0, at)
-    val after = v.text.substring(at)
-    val lead = if (before.isEmpty() || before.endsWith("\n\n")) "" else if (before.endsWith("\n")) "\n" else "\n\n"
-    val heading = "$lead[$name]\n"
-    return TextFieldValue(before + heading + after, TextRange(before.length + heading.length))
+/** The Tab tab: a button to start one, or the editor. */
+@Composable
+private fun TabTab(doc: TabDoc?, onChange: (TabDoc) -> Unit, onShareText: (String) -> Unit) {
+    if (doc == null) {
+        EmptyState(
+            title = "No tab yet",
+            message = "Write down a riff or a lead line as guitar tab. You can follow it while you record.",
+            action = { Button(onClick = { onChange(TabDoc.blank()) }) { Text("Start a tab") } },
+        )
+    } else {
+        TabEditor(doc = doc, onChange = onChange, onShareText = onShareText)
+    }
 }
 
 // ---- small shared pieces -----------------------------------------------------------------------------------

@@ -6,6 +6,7 @@ import com.naryzach.pocketstudio.audio.AudioFiles
 import com.naryzach.pocketstudio.audio.Metronome
 import com.naryzach.pocketstudio.audio.RecordingController
 import com.naryzach.pocketstudio.audio.TakePlayer
+import com.naryzach.pocketstudio.audio.Tuner
 import com.naryzach.pocketstudio.data.Exporter
 import com.naryzach.pocketstudio.data.StudioRepository
 import com.naryzach.pocketstudio.data.backup.SyncManager
@@ -27,6 +28,7 @@ class AppContainer(app: Application) {
     val repo = StudioRepository(app, db, files)
     val exporter = Exporter(app, files)
     val player = TakePlayer()
+    val tuner = Tuner(app)
     val sync = SyncManager(app, db, settings, secrets, files)
     val recording = RecordingController(app, AudioCapture(app), Metronome(), repo, settings, files, scope)
 }

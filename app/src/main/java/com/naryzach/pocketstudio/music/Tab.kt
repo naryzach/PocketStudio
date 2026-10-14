@@ -104,6 +104,24 @@ data class TabDoc(val sections: List<TabSection>) {
     }
 }
 
+/** What a key on the tab pad does to the cell it is typed into. */
+object TabInput {
+    const val TECHNIQUES = "hp/\\b~"
+
+    /**
+     * @param continuing true when the last key went into this same cell a moment ago, so a second digit makes "12" instead of replacing "1".
+     */
+    fun press(current: String, key: String, continuing: Boolean): String = when {
+        key.length == 1 && key[0].isDigit() -> {
+            val first = current.takeIf { continuing && it.length == 1 && it[0].isDigit() }
+            if (first != null && (first + key).toInt() <= 24) first + key else key
+        }
+        key == "x" -> "x"
+        key.length == 1 && key[0] in TECHNIQUES -> TabDoc.fretOf(current)?.let { current.takeWhile { c -> c.isDigit() } + key } ?: current
+        else -> current
+    }
+}
+
 object TabCodec {
     private val json = Json { ignoreUnknownKeys = true; encodeDefaults = true }
 

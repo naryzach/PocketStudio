@@ -12,12 +12,14 @@ import com.naryzach.pocketstudio.ui.idea.IdeaScreen
 import com.naryzach.pocketstudio.ui.library.LibraryScreen
 import com.naryzach.pocketstudio.ui.record.RecordScreen
 import com.naryzach.pocketstudio.ui.settings.SettingsScreen
+import com.naryzach.pocketstudio.ui.tuner.TunerScreen
 
 private const val LIBRARY = "library"
 private const val IDEA = "idea/{id}"
 private const val RECORD = "record?ideaId={ideaId}&auto={auto}"
 private const val BACKUP = "backup"
 private const val SETTINGS = "settings"
+private const val TUNER = "tuner"
 
 private fun recordRoute(ideaId: String?, auto: Boolean) = "record?ideaId=${ideaId.orEmpty()}&auto=$auto"
 
@@ -37,6 +39,7 @@ fun AppNav(quickRecordSignal: Int) {
                 onRecord = { nav.navigate(recordRoute(null, auto = false)) { launchSingleTop = true } },
                 onOpenBackup = { nav.navigate(BACKUP) },
                 onOpenSettings = { nav.navigate(SETTINGS) },
+                onOpenTuner = { nav.navigate(TUNER) },
             )
         }
         composable(IDEA, arguments = listOf(navArgument("id") { type = NavType.StringType })) { entry ->
@@ -62,8 +65,10 @@ fun AppNav(quickRecordSignal: Int) {
                     else nav.navigate("idea/${saved.ideaId}") { popUpTo(LIBRARY) }
                 },
                 onClose = { nav.popBackStack() },
+                onTuner = { nav.navigate(TUNER) },
             )
         }
+        composable(TUNER) { TunerScreen(onBack = { nav.popBackStack() }) }
         composable(BACKUP) { BackupScreen(onBack = { nav.popBackStack() }) }
         composable(SETTINGS) { SettingsScreen(onBack = { nav.popBackStack() }, onOpenBackup = { nav.navigate(BACKUP) }) }
     }

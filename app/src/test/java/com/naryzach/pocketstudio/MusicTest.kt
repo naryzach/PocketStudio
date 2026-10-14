@@ -6,6 +6,7 @@ import com.naryzach.pocketstudio.music.LyricLine
 import com.naryzach.pocketstudio.music.TabBar
 import com.naryzach.pocketstudio.music.TabCodec
 import com.naryzach.pocketstudio.music.TabDoc
+import com.naryzach.pocketstudio.music.TabInput
 import org.junit.Assert.assertArrayEquals
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertFalse
@@ -254,6 +255,27 @@ class TabTest {
         assertEquals("1", bar.cell(0, 0))
         assertEquals("", bar.cell(0, 2)) // an invalid cell is dropped
         assertEquals(TabBar.STRINGS * 4, bar.cells.size)
+    }
+
+    @Test
+    fun typingDigitsBuildsFretNumbersUpToTwentyFour() {
+        assertEquals("1", TabInput.press("", "1", continuing = false))
+        assertEquals("12", TabInput.press("1", "2", continuing = true))
+        assertEquals("15", TabInput.press("1", "5", continuing = true))
+        assertEquals("5", TabInput.press("2", "5", continuing = true)) // 25 is not a fret
+        assertEquals("2", TabInput.press("1", "2", continuing = false)) // a pause starts a new number
+        assertEquals("3", TabInput.press("12", "3", continuing = true)) // already two digits
+    }
+
+    @Test
+    fun techniquesAttachToAFretAndReplaceEachOther() {
+        assertEquals("5h", TabInput.press("5", "h", continuing = false))
+        assertEquals("5p", TabInput.press("5h", "p", continuing = false))
+        assertEquals("12/", TabInput.press("12", "/", continuing = false))
+        assertEquals("", TabInput.press("", "h", continuing = false))
+        assertEquals("x", TabInput.press("x", "~", continuing = false))
+        assertEquals("x", TabInput.press("7", "x", continuing = false))
+        assertEquals("3", TabInput.press("5h", "3", continuing = true))
     }
 
     @Test

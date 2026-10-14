@@ -33,8 +33,20 @@ class IdeaViewModel(private val c: AppContainer, val ideaId: String) : ViewModel
 
     private var pendingLyrics: String? = null
     private var pendingNotes: String? = null
+    private var pendingTab: String? = null
     private var lyricsJob: Job? = null
     private var notesJob: Job? = null
+    private var tabJob: Job? = null
+
+    fun onTab(json: String) {
+        pendingTab = json
+        tabJob?.cancel()
+        tabJob = viewModelScope.launch { delay(400); flushTab() }
+    }
+
+    private suspend fun flushTab() { pendingTab?.let { pendingTab = null; c.repo.setTab(ideaId, it) } }
+
+    fun setCapo(capo: Int) { viewModelScope.launch { c.repo.setCapo(ideaId, capo.coerceIn(0, 11)) } }
 
     fun onLyrics(text: String) {
         pendingLyrics = text
@@ -55,9 +67,11 @@ class IdeaViewModel(private val c: AppContainer, val ideaId: String) : ViewModel
         // leaving the screen with an edit still waiting: save it on the app's own scope, which outlives this ViewModel
         val lyrics = pendingLyrics
         val notes = pendingNotes
+        val tab = pendingTab
         c.scope.launch {
             lyrics?.let { c.repo.setLyrics(ideaId, it) }
             notes?.let { c.repo.setNotes(ideaId, it) }
+            tab?.let { c.repo.setTab(ideaId, it) }
         }
     }
 
@@ -68,7 +82,7 @@ class IdeaViewModel(private val c: AppContainer, val ideaId: String) : ViewModel
     fun toggleFavorite() { viewModelScope.launch { idea.value?.let { c.repo.setFavorite(ideaId, !it.favorite) } } }
     fun addTag(tag: String) { viewModelScope.launch { c.repo.addTag(ideaId, tag) } }
     fun removeTag(tag: String) { viewModelScope.launch { c.repo.removeTag(ideaId, tag) } }
-    fun trash(done: () -> Unit) { viewModelScope.launch { c.player.release(); flushLyrics(); flushNotes(); c.repo.trash(ideaId); done() } }
+    fun trash(done: () -> Unit) { viewModelScope.launch { c.player.release(); flushLyrics(); flushNotes(); flushTab(); c.repo.trash(ideaId); done() } }
 
     // ---- playback ----------------------------------------------------------------------------------------------
 
@@ -138,7 +152,7 @@ class IdeaViewModel(private val c: AppContainer, val ideaId: String) : ViewModel
         val current = idea.value ?: return
         viewModelScope.launch {
             busy.value = "Zipping the idea..."
-            flushLyrics(); flushNotes()
+            flushLyrics(); flushNotes(); flushTab()
             val result = c.exporter.exportIdea(c.repo.ideaNow(ideaId) ?: current, takes.value)
             busy.value = null
             result.onSuccess(done).onFailure { message.value = it.message ?: "Couldn't export that." }

@@ -73,6 +73,13 @@ class StudioRepository(
     suspend fun setNotes(id: String, notes: String) { ideas.setNotes(id, notes, now()); onChanged() }
     suspend fun setMeta(id: String, bpm: Int, key: String) { ideas.setMeta(id, bpm.coerceIn(0, 400), key.trim(), now()); onChanged() }
     suspend fun setFavorite(id: String, favorite: Boolean) { ideas.setFavorite(id, favorite, now()); onChanged() }
+    suspend fun setCapo(id: String, capo: Int) { ideas.setCapo(id, capo, now()); onChanged() }
+    suspend fun setTab(id: String, tabJson: String) { ideas.setTab(id, tabJson, now()); onChanged() }
+    suspend fun setReverb(id: String, reverb: Int) { ideas.setReverb(id, reverb.coerceIn(0, 100), now()); onChanged() }
+    suspend fun setTakeMix(takeId: String, volume: Float, pan: Float, inMix: Boolean, offsetMs: Int) {
+        takes.setMix(takeId, volume.coerceIn(0f, 1.5f), pan.coerceIn(-1f, 1f), inMix, offsetMs.coerceIn(-2000, 2000))
+        touchOwner(takeId)
+    }
     suspend fun trash(id: String) { ideas.setDeleted(id, now(), now()); onChanged() }
     suspend fun restore(id: String) { ideas.setDeleted(id, null, now()); onChanged() }
 

@@ -77,6 +77,7 @@ fun LibraryScreen(
     onRecord: () -> Unit,
     onOpenBackup: () -> Unit,
     onOpenSettings: () -> Unit,
+    onOpenTuner: () -> Unit,
 ) {
     val vm = containerViewModel { LibraryViewModel(it) }
     val container = rememberContainer()
@@ -138,6 +139,7 @@ fun LibraryScreen(
                         IconButton(onClick = { menu = true }) { Icon(Icons.Filled.MoreVert, "More") }
                         DropdownMenu(expanded = menu, onDismissRequest = { menu = false }) {
                             DropdownMenuItem(text = { Text("Import audio...") }, onClick = { menu = false; picker.launch(arrayOf("audio/*")) })
+                            DropdownMenuItem(text = { Text("Tuner") }, onClick = { menu = false; onOpenTuner() })
                             DropdownMenuItem(text = { Text("Backup & restore") }, onClick = { menu = false; onOpenBackup() })
                             DropdownMenuItem(text = { Text("Trash") }, onClick = { menu = false; vm.showTrash.value = true })
                             DropdownMenuItem(text = { Text("Settings") }, onClick = { menu = false; onOpenSettings() })
@@ -261,9 +263,10 @@ private fun IdeaCard(
                 }
             }
             if (!row.latestPeaks.isNullOrEmpty()) MiniWave(Peaks.heights(row.latestPeaks), Modifier.padding(end = 8.dp))
-            if (row.lyricsPreview.isNotBlank()) {
+            val preview = com.naryzach.pocketstudio.music.Chords.stripChords(row.lyricsPreview).replace('\n', ' ').trim()
+            if (preview.isNotBlank()) {
                 Text(
-                    row.lyricsPreview.replace('\n', ' '), maxLines = 1, overflow = TextOverflow.Ellipsis,
+                    preview, maxLines = 1, overflow = TextOverflow.Ellipsis,
                     style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant,
                     modifier = Modifier.padding(end = 8.dp),
                 )

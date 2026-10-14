@@ -61,6 +61,10 @@ data class AppSettings(
     val countInBeats: Int = 4,
     /** Keep clicking while recording (only when headphones are in, so the click doesn't bleed into the take). */
     val clickWhileRecording: Boolean = true,
+    /** How fast the lyrics or tab scroll by themselves while recording: 0 = off, 1..10. */
+    val scrollSpeed: Int = 3,
+    /** Round trip from speaker to microphone, in ms: how far an overdub lags the backing it was played to. See LatencyTest. */
+    val latencyMs: Int = 0,
     val autoBackup: AutoBackup = AutoBackup.OFF,
     val wifiOnly: Boolean = true,
     val folder: FolderTarget = FolderTarget(),

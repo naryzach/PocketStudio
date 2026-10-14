@@ -7,8 +7,10 @@ import android.os.Build
 import androidx.activity.compose.BackHandler
 import androidx.activity.compose.rememberLauncherForActivityResult
 import androidx.activity.result.contract.ActivityResultContracts
+import androidx.compose.foundation.ScrollState
 import androidx.compose.foundation.background
 import androidx.compose.foundation.clickable
+import androidx.compose.foundation.gestures.scrollBy
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
@@ -53,11 +55,14 @@ import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.produceState
 import androidx.compose.runtime.remember
+import androidx.compose.runtime.rememberCoroutineScope
 import androidx.compose.runtime.setValue
+import androidx.compose.runtime.withFrameNanos
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.platform.LocalContext
+import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.platform.LocalView
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextAlign
@@ -67,6 +72,11 @@ import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import com.naryzach.pocketstudio.audio.Headphones
 import com.naryzach.pocketstudio.audio.RecPhase
 import com.naryzach.pocketstudio.data.SavedRecording
+import com.naryzach.pocketstudio.data.db.IdeaEntity
+import com.naryzach.pocketstudio.music.TabCodec
+import com.naryzach.pocketstudio.ui.idea.ChordLyricsView
+import com.naryzach.pocketstudio.ui.idea.TabReadOnly
+import kotlinx.coroutines.launch
 import com.naryzach.pocketstudio.ui.components.LevelMeter
 import com.naryzach.pocketstudio.ui.components.LiveWave
 import com.naryzach.pocketstudio.ui.components.Notice
@@ -81,6 +91,7 @@ fun RecordScreen(
     autoStart: Boolean,
     onSaved: (SavedRecording) -> Unit,
     onClose: () -> Unit,
+    onTuner: () -> Unit,
 ) {
     val container = rememberContainer()
     val rc = container.recording
@@ -94,11 +105,14 @@ fun RecordScreen(
     val studio = MaterialTheme.studio
     val phase = session.phase
     var confirmLeave by remember { mutableStateOf(false) }
+    val followScroll = rememberScrollState()
+    val scope = rememberCoroutineScope()
 
     val permissions = rememberLauncherForActivityResult(ActivityResultContracts.RequestMultiplePermissions()) { granted ->
         if (granted[Manifest.permission.RECORD_AUDIO] == true) rc.start(ideaId)
     }
     fun begin() {
+        scope.launch { followScroll.scrollTo(0) } // the lyrics or tab start from the top for every take
         if (rc.capture.hasPermission()) rc.start(ideaId)
         else permissions.launch(
             if (Build.VERSION.SDK_INT >= 33) arrayOf(Manifest.permission.RECORD_AUDIO, Manifest.permission.POST_NOTIFICATIONS)
@@ -126,6 +140,7 @@ fun RecordScreen(
             TopAppBar(
                 navigationIcon = { IconButton(onClick = ::leave) { Icon(Icons.Filled.Close, "Close") } },
                 title = { Text(idea?.title?.let { "Take for $it" } ?: "New idea", maxLines = 1) },
+                actions = { if (phase == RecPhase.IDLE) TextButton(onClick = onTuner) { Text("Tuner") } },
             )
         },
     ) { padding ->
@@ -212,15 +227,12 @@ fun RecordScreen(
                 )
             }
 
-            val lyrics = idea?.lyrics.orEmpty()
-            if (lyrics.isNotBlank() && phase != RecPhase.SAVING) {
-                Card(Modifier.fillMaxWidth(), colors = CardDefaults.cardColors(containerColor = MaterialTheme.colorScheme.surfaceContainerLow)) {
-                    Column(Modifier.padding(16.dp)) {
-                        Text("Lyrics", style = MaterialTheme.typography.labelMedium, color = MaterialTheme.colorScheme.onSurfaceVariant)
-                        Column(Modifier.heightIn(max = 260.dp).verticalScroll(rememberScrollState())) {
-                            Text(lyrics, style = MaterialTheme.typography.titleMedium, lineHeight = 28.sp, textAlign = TextAlign.Start)
-                        }
-                    }
+            idea?.let { current ->
+                if (phase != RecPhase.SAVING) {
+                    FollowAlong(
+                        idea = current, recording = phase == RecPhase.RECORDING, speed = settings.scrollSpeed,
+                        onSpeed = { v -> container.settings.update { it.copy(scrollSpeed = v) } }, scroll = followScroll,
+                    )
                 }
             }
         }
@@ -239,6 +251,57 @@ fun RecordScreen(
                 }
             },
         )
+    }
+}
+
+/**
+ * The lyrics (with chords) or the tab, to read while recording. While a take is being recorded it scrolls by itself at the chosen
+ * speed; touching it pauses the scroll for as long as you are dragging or flinging.
+ */
+@Composable
+private fun FollowAlong(
+    idea: IdeaEntity,
+    recording: Boolean,
+    speed: Int,
+    onSpeed: (Int) -> Unit,
+    scroll: ScrollState,
+) {
+    val tab = remember(idea.tabJson) { TabCodec.decode(idea.tabJson)?.takeIf { !it.isEmpty } }
+    val hasLyrics = idea.lyrics.isNotBlank()
+    if (!hasLyrics && tab == null) return
+    var showTab by remember { mutableStateOf(!hasLyrics) }
+    val density = LocalDensity.current
+
+    LaunchedEffect(recording, speed) {
+        if (!recording || speed <= 0) return@LaunchedEffect
+        var last = withFrameNanos { it }
+        while (true) {
+            val now = withFrameNanos { it }
+            val dt = (now - last) / 1_000_000_000f
+            last = now
+            // one step is about 9 dp a second: a slow ballad at 2, a quick strum at 8
+            if (!scroll.isScrollInProgress) scroll.scrollBy(speed * 9f * density.density * dt)
+        }
+    }
+
+    Card(Modifier.fillMaxWidth(), colors = CardDefaults.cardColors(containerColor = MaterialTheme.colorScheme.surfaceContainerLow)) {
+        Column(Modifier.padding(16.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
+            Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                Text("Follow along", style = MaterialTheme.typography.labelLarge, color = MaterialTheme.colorScheme.onSurfaceVariant, modifier = Modifier.weight(1f))
+                if (hasLyrics && tab != null) {
+                    FilterChip(selected = !showTab, onClick = { showTab = false }, label = { Text("Lyrics") })
+                    FilterChip(selected = showTab, onClick = { showTab = true }, label = { Text("Tab") })
+                }
+            }
+            Column(Modifier.heightIn(max = 340.dp).verticalScroll(scroll)) {
+                if (showTab && tab != null) TabReadOnly(tab)
+                else ChordLyricsView(idea.lyrics, idea.capo, Modifier.fillMaxWidth(), textSize = 1.1f)
+            }
+            Row(verticalAlignment = Alignment.CenterVertically) {
+                Text(if (speed == 0) "Auto-scroll off" else "Auto-scroll $speed", style = MaterialTheme.typography.labelMedium, modifier = Modifier.width(110.dp))
+                Slider(value = speed.toFloat(), onValueChange = { onSpeed(it.roundToInt()) }, valueRange = 0f..10f, steps = 9, modifier = Modifier.weight(1f))
+            }
+        }
     }
 }
 

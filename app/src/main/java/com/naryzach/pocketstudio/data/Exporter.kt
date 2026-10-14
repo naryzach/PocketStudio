@@ -8,6 +8,7 @@ import com.naryzach.pocketstudio.audio.AudioFiles
 import com.naryzach.pocketstudio.audio.M4aEncoder
 import com.naryzach.pocketstudio.data.db.IdeaEntity
 import com.naryzach.pocketstudio.data.db.TakeEntity
+import com.naryzach.pocketstudio.music.TabCodec
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.withContext
 import java.io.File
@@ -47,6 +48,9 @@ class Exporter(private val context: Context, private val files: AudioFiles) {
             ZipOutputStream(out.outputStream().buffered()).use { zip ->
                 zip.putNextEntry(ZipEntry("lyrics.txt")); zip.write(idea.lyrics.toByteArray()); zip.closeEntry()
                 zip.putNextEntry(ZipEntry("notes.txt")); zip.write(notesText(idea).toByteArray()); zip.closeEntry()
+                TabCodec.decode(idea.tabJson)?.takeIf { !it.isEmpty }?.let { tab ->
+                    zip.putNextEntry(ZipEntry("tab.txt")); zip.write(tab.toAscii().toByteArray()); zip.closeEntry()
+                }
                 val used = HashSet<String>()
                 for (t in takes.sortedBy { it.createdAt }) {
                     val source = files.file(t.fileName)
