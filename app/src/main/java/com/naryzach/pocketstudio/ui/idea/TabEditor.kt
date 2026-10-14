@@ -6,6 +6,7 @@ import androidx.compose.foundation.clickable
 import androidx.compose.foundation.horizontalScroll
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
+import androidx.compose.foundation.layout.BoxWithConstraints
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.PaddingValues
 import androidx.compose.foundation.layout.Row
@@ -59,7 +60,8 @@ import com.naryzach.pocketstudio.music.TabInput
 
 private data class TabSel(val section: Int, val bar: Int, val string: Int, val step: Int)
 
-private val CELL_W = 36.dp
+private val MIN_CELL_W = 30.dp
+private val MAX_CELL_W = 46.dp
 private val CELL_H = 34.dp
 
 /** One bar as six string lines. Pass [selected] (string, step) and [onSelect] to make it editable, or neither to just show it. */
@@ -69,12 +71,15 @@ fun TabBarGrid(
     modifier: Modifier = Modifier,
     selected: Pair<Int, Int>? = null,
     onSelect: ((string: Int, step: Int) -> Unit)? = null,
+    base: Color = MaterialTheme.colorScheme.surfaceContainerLowest,
 ) {
     val line = MaterialTheme.colorScheme.outline
-    val surface = MaterialTheme.colorScheme.surface
     val selectedBg = MaterialTheme.colorScheme.primaryContainer
     val beatBg = MaterialTheme.colorScheme.surfaceContainerLow
-    Row(modifier.horizontalScroll(rememberScrollState())) {
+    // the steps share the width the bar has, within reason: a bar of 16 steps scrolls sideways instead of getting tiny
+    BoxWithConstraints(modifier.fillMaxWidth()) {
+    val cellW = ((maxWidth - 24.dp) / bar.steps).coerceIn(MIN_CELL_W, MAX_CELL_W)
+    Row(Modifier.horizontalScroll(rememberScrollState())) {
         Column {
             for (s in 0 until TabBar.STRINGS) {
                 Text(
@@ -91,11 +96,11 @@ fun TabBarGrid(
                         val bg = when {
                             isSelected -> selectedBg
                             (step / 2) % 2 == 0 -> beatBg
-                            else -> Color.Transparent
+                            else -> base
                         }
                         Box(
                             Modifier
-                                .size(width = CELL_W, height = CELL_H)
+                                .size(width = cellW, height = CELL_H)
                                 .background(bg)
                                 .then(if (onSelect != null) Modifier.clickable { onSelect(s, step) } else Modifier),
                             contentAlignment = Alignment.Center,
@@ -105,7 +110,7 @@ fun TabBarGrid(
                             if (text.isNotEmpty()) {
                                 Text(
                                     text, fontFamily = FontFamily.Monospace, fontWeight = FontWeight.Bold, fontSize = 15.sp,
-                                    modifier = Modifier.background(if (isSelected) selectedBg else surface).padding(horizontal = 2.dp),
+                                    modifier = Modifier.background(bg).padding(horizontal = 2.dp),
                                 )
                             }
                         }
@@ -116,6 +121,7 @@ fun TabBarGrid(
         // closing bar line
         Box(Modifier.size(width = 2.dp, height = CELL_H * TabBar.STRINGS).background(line))
     }
+    }
 }
 
 /** A tab with no editing, for following along while recording. */
@@ -125,7 +131,9 @@ fun TabReadOnly(doc: TabDoc, modifier: Modifier = Modifier) {
         doc.sections.forEach { section ->
             if (section.bars.all { it.isEmpty } && doc.sections.size > 1) return@forEach
             Text(section.name.uppercase(), style = MaterialTheme.typography.labelLarge, fontWeight = FontWeight.Bold, color = MaterialTheme.colorScheme.tertiary)
-            section.bars.forEach { bar -> TabBarGrid(bar) }
+            section.bars.forEach { bar ->
+                Surface(shape = RoundedCornerShape(10.dp), color = MaterialTheme.colorScheme.surfaceContainerLowest) { TabBarGrid(bar, Modifier.padding(vertical = 6.dp)) }
+            }
         }
     }
 }
@@ -270,7 +278,7 @@ private fun BarCard(
                 DropdownMenuItem(text = { Text("Delete this bar") }, onClick = { menu = false; onDelete() })
             }
         }
-        Surface(shape = RoundedCornerShape(10.dp), color = MaterialTheme.colorScheme.surface, tonalElevation = 1.dp) {
+        Surface(shape = RoundedCornerShape(10.dp), color = MaterialTheme.colorScheme.surfaceContainerLowest) {
             TabBarGrid(bar, Modifier.padding(vertical = 6.dp), selected, onSelect)
         }
     }

@@ -43,6 +43,12 @@ fun formatClock(ms: Long): String {
 /** "3:07.4": the recording timer, with tenths. */
 fun formatClockTenths(ms: Long): String = formatClock(ms) + "." + ((ms.coerceAtLeast(0) % 1000) / 100)
 
+/** A clip's length: tenths of a second for short ones ("0:00.6"), so a trimmed half-second take doesn't read as "0:00". */
+fun formatDuration(ms: Long): String = if (ms < 10_000) formatClockTenths(ms) else formatClock(ms)
+
+/** The playhead time, written the same way as the clip's length so "0:03.2 / 0:09.0" and "1:12 / 3:40" both line up. */
+fun formatPosition(ms: Long, totalMs: Long): String = if (totalMs < 10_000) formatClockTenths(ms) else formatClock(ms)
+
 fun formatDate(epochMs: Long): String {
     val date = Instant.ofEpochMilli(epochMs).atZone(ZoneId.systemDefault()).toLocalDate()
     val today = LocalDate.now()

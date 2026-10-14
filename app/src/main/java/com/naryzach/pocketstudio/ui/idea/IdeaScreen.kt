@@ -102,6 +102,8 @@ import com.naryzach.pocketstudio.music.TabDoc
 import com.naryzach.pocketstudio.ui.components.EmptyState
 import com.naryzach.pocketstudio.ui.components.Waveform
 import com.naryzach.pocketstudio.ui.components.formatClock
+import com.naryzach.pocketstudio.ui.components.formatDuration
+import com.naryzach.pocketstudio.ui.components.formatPosition
 import com.naryzach.pocketstudio.ui.components.formatDate
 import com.naryzach.pocketstudio.ui.components.formatSize
 import com.naryzach.pocketstudio.ui.containerViewModel
@@ -405,7 +407,7 @@ private fun TakeCard(
                 Column(Modifier.weight(1f)) {
                     Text(take.label, style = MaterialTheme.typography.titleMedium, maxLines = 1, overflow = TextOverflow.Ellipsis)
                     Text(
-                        listOf(formatClock(take.durationMs), formatSize(take.sizeBytes), formatDate(take.createdAt)).joinToString(" · "),
+                        listOf(formatDuration(take.durationMs), formatSize(take.sizeBytes), formatDate(take.createdAt)).joinToString(" · "),
                         style = MaterialTheme.typography.labelMedium, color = MaterialTheme.colorScheme.onSurfaceVariant,
                     )
                 }
@@ -439,7 +441,7 @@ private fun TakeCard(
                     Icon(if (player?.playing == true) Icons.Filled.Pause else Icons.Filled.PlayArrow, if (player?.playing == true) "Pause" else "Play")
                 }
                 Text(
-                    "${formatClock(position)} / ${formatClock(take.durationMs)}",
+                    "${formatPosition(position, take.durationMs)} / ${formatDuration(take.durationMs)}",
                     style = MaterialTheme.typography.bodyMedium, modifier = Modifier.weight(1f),
                 )
                 if (active) {

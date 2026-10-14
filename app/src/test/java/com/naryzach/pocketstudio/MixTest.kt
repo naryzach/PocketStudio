@@ -7,6 +7,8 @@ import com.naryzach.pocketstudio.audio.Reverb
 import com.naryzach.pocketstudio.audio.Wav
 import com.naryzach.pocketstudio.audio.WavEdit
 import com.naryzach.pocketstudio.audio.WavWriter
+import com.naryzach.pocketstudio.ui.components.formatDuration
+import com.naryzach.pocketstudio.ui.components.formatPosition
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertFalse
 import org.junit.Assert.assertNotNull
@@ -277,6 +279,19 @@ class MixTest {
         assertEquals(42, Latency.median(listOf(40, 42, 300)))
         assertEquals(42, Latency.median(listOf(300, 42, 40)))
         assertEquals(41, Latency.median(listOf(40, 41)))
+    }
+
+    @Test
+    fun shortClipsShowTenthsAndLongOnesDoNot() {
+        assertEquals("0:00.5", formatDuration(593))
+        assertEquals("0:01.0", formatDuration(1000))
+        assertEquals("0:09.9", formatDuration(9990))
+        assertEquals("0:10", formatDuration(10_000))
+        assertEquals("1:05", formatDuration(65_000))
+        assertEquals("0:00.0", formatDuration(0))
+        // the playhead is written like the length it is measured against
+        assertEquals("0:03.2", formatPosition(3200, 9000))
+        assertEquals("0:03", formatPosition(3200, 23_000))
     }
 
     @Test

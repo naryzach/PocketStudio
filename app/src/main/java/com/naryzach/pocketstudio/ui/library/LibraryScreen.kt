@@ -65,6 +65,7 @@ import com.naryzach.pocketstudio.ui.components.EmptyState
 import com.naryzach.pocketstudio.ui.components.MiniWave
 import com.naryzach.pocketstudio.ui.components.formatClock
 import com.naryzach.pocketstudio.ui.components.formatDate
+import com.naryzach.pocketstudio.ui.components.formatDuration
 import com.naryzach.pocketstudio.ui.components.formatSize
 import com.naryzach.pocketstudio.ui.containerViewModel
 import com.naryzach.pocketstudio.ui.rememberContainer
@@ -291,7 +292,7 @@ private fun IdeaCard(
 }
 
 private fun meta(row: IdeaRow): String = buildList {
-    add(if (row.takeCount == 0) "No recordings" else "${row.takeCount} take${if (row.takeCount == 1) "" else "s"} · ${formatClock(row.totalMs)}")
+    add(if (row.takeCount == 0) "No recordings" else "${row.takeCount} take${if (row.takeCount == 1) "" else "s"} · ${formatDuration(row.totalMs)}")
     if (row.bpm > 0) add("${row.bpm} BPM")
     if (row.musicalKey.isNotBlank()) add(row.musicalKey)
     add(formatDate(row.updatedAt))

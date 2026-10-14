@@ -25,6 +25,7 @@ import androidx.compose.material3.Icon
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.OutlinedButton
 import androidx.compose.material3.Slider
+import androidx.compose.material3.SliderDefaults
 import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
 import androidx.compose.runtime.Composable
@@ -40,6 +41,7 @@ import com.naryzach.pocketstudio.audio.PlayerState
 import com.naryzach.pocketstudio.data.db.TakeEntity
 import com.naryzach.pocketstudio.ui.components.Waveform
 import com.naryzach.pocketstudio.ui.components.formatClock
+import com.naryzach.pocketstudio.ui.components.formatClockTenths
 import kotlin.math.abs
 import kotlin.math.roundToInt
 
@@ -82,7 +84,11 @@ fun MixCard(
                 }
                 Row(verticalAlignment = Alignment.CenterVertically) {
                     Text(if (reverbDraft.roundToInt() == 0) "Reverb off" else "Reverb ${reverbDraft.roundToInt()}%", style = MaterialTheme.typography.labelMedium, modifier = Modifier.width(96.dp))
-                    Slider(value = reverbDraft, onValueChange = { reverbDraft = it }, onValueChangeFinished = { onReverb(reverbDraft.roundToInt()) }, valueRange = 0f..100f, modifier = Modifier.weight(1f))
+                    Slider(
+                        value = reverbDraft, onValueChange = { reverbDraft = it }, onValueChangeFinished = { onReverb(reverbDraft.roundToInt()) }, valueRange = 0f..100f,
+                        colors = SliderDefaults.colors(inactiveTrackColor = MaterialTheme.colorScheme.onSecondaryContainer.copy(alpha = 0.18f)),
+                        modifier = Modifier.weight(1f),
+                    )
                 }
                 FlowRow(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
                     OutlinedButton(onClick = onSaveAsTake) { Text("Save as a take") }
@@ -124,11 +130,11 @@ fun MixControls(take: TakeEntity, onChange: (volume: Float, pan: Float, inMix: B
             }
             Row(verticalAlignment = Alignment.CenterVertically) {
                 Text(
-                    if (take.offsetMs == 0) "Timing: as recorded" else "Timing: ${if (take.offsetMs > 0) "+" else ""}${take.offsetMs} ms",
+                    if (take.offsetMs == 0) "Timing: as recorded" else "Timing: ${if (take.offsetMs > 0) "+" else ""}${take.offsetMs} ms (minus is earlier)",
                     style = MaterialTheme.typography.labelMedium, modifier = Modifier.weight(1f),
                 )
-                TextButton(onClick = { onChange(volume, pan, true, take.offsetMs - 10) }) { Text("10 ms earlier") }
-                TextButton(onClick = { onChange(volume, pan, true, take.offsetMs + 10) }) { Text("later") }
+                TextButton(onClick = { onChange(volume, pan, true, take.offsetMs - 10) }) { Text("-10 ms") }
+                TextButton(onClick = { onChange(volume, pan, true, take.offsetMs + 10) }) { Text("+10 ms") }
             }
         }
     }
@@ -145,7 +151,7 @@ fun TrimDialog(startMs: Long, endMs: Long, onConfirm: (fadeInMs: Int, fadeOutMs:
         text = {
             Column(verticalArrangement = Arrangement.spacedBy(10.dp)) {
                 Text(
-                    "Keeps ${formatClock(startMs)} to ${formatClock(endMs)} (${formatClock(endMs - startMs)}) as a new take. The original stays as it is.",
+                    "Keeps ${formatClockTenths(startMs)} to ${formatClockTenths(endMs)} (${formatClockTenths(endMs - startMs)}) as a new take. The original stays as it is.",
                     style = MaterialTheme.typography.bodyMedium,
                 )
                 Text("Fade in", style = MaterialTheme.typography.labelLarge)
@@ -160,7 +166,6 @@ fun TrimDialog(startMs: Long, endMs: Long, onConfirm: (fadeInMs: Int, fadeOutMs:
                         FilterChip(selected = fadeOut == ms, onClick = { fadeOut = ms }, label = { Text(label) })
                     }
                 }
-                Spacer(Modifier.fillMaxWidth())
             }
         },
         confirmButton = { TextButton(onClick = { onConfirm(fadeIn, fadeOut) }) { Text("Save trimmed copy") } },

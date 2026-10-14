@@ -17,6 +17,10 @@ import kotlinx.coroutines.delay
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.SharingStarted
 import kotlinx.coroutines.flow.StateFlow
+import kotlinx.coroutines.flow.combine
+import kotlinx.coroutines.flow.distinctUntilChanged
+import kotlinx.coroutines.flow.drop
+import kotlinx.coroutines.flow.map
 import kotlinx.coroutines.flow.stateIn
 import kotlinx.coroutines.launch
 
@@ -254,4 +258,17 @@ class IdeaViewModel(private val c: AppContainer, val ideaId: String) : ViewModel
     }
 
     fun consumeMessage() { message.value = null }
+
+    init {
+        // whenever what goes into the mix changes (a layer, its level, its timing, the reverb), the picture of the old render is wrong.
+        // This sits last so every property it touches has been set up by the time it starts.
+        viewModelScope.launch {
+            combine(takes, idea.map { it?.reverb }.distinctUntilChanged()) { list, reverb ->
+                list.filter { it.inMix }.joinToString("|") { "${it.id}:${it.volume}:${it.pan}:${it.offsetMs}" } + "|r$reverb"
+            }.distinctUntilChanged().drop(1).collect {
+                mixUi.value = MixUi()
+                c.player.releaseIf(mixPlayerId)
+            }
+        }
+    }
 }
