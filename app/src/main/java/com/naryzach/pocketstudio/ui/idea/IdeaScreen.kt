@@ -117,6 +117,7 @@ fun IdeaScreen(ideaId: String, onBack: () -> Unit, onRecord: (String) -> Unit) {
     val player by vm.player.collectAsStateWithLifecycle()
     val busy by vm.busy.collectAsStateWithLifecycle()
     val message by vm.message.collectAsStateWithLifecycle()
+    val mixUi by vm.mixUi.collectAsStateWithLifecycle()
     val context = LocalContext.current
     val snackbar = remember { SnackbarHostState() }
 
@@ -239,6 +240,12 @@ fun IdeaScreen(ideaId: String, onBack: () -> Unit, onRecord: (String) -> Unit) {
                     onRename = vm::renameTake, onNote = vm::setTakeNote, onDelete = vm::deleteTake,
                     onShare = { take, m4a -> vm.exportTake(take, m4a, ::share) },
                     onSaveCopy = { take, m4a -> vm.exportTake(take, m4a) { pendingSave = it; saveLauncher.launch(it.displayName) } },
+                    mixLayers = takes.count { it.inMix }, reverb = idea?.reverb ?: 0, mixUi = mixUi,
+                    mixPlayer = player.takeIf { it.takeId == vm.mixPlayerId },
+                    onReverb = vm::setReverb, onPlayMix = vm::playMix, onSeekMix = vm::seekMix, onSaveMix = vm::saveMixAsTake,
+                    onShareMix = { m4a -> vm.exportMix(m4a, ::share) },
+                    onMix = vm::setTakeMix, onTrim = vm::trimTake,
+                    onNeedLoop = { vm.tell("Mark a loop on the waveform first (Loop from here, then To here), then trim to it.") },
                 )
                 1 -> LyricsPane(
                     value = lyrics, onChange = { lyrics = it; vm.onLyrics(it.text) },
@@ -302,6 +309,18 @@ private fun TakesTab(
     onDelete: (TakeEntity) -> Unit,
     onShare: (TakeEntity, Boolean) -> Unit,
     onSaveCopy: (TakeEntity, Boolean) -> Unit,
+    mixLayers: Int,
+    reverb: Int,
+    mixUi: IdeaViewModel.MixUi,
+    mixPlayer: PlayerState?,
+    onReverb: (Int) -> Unit,
+    onPlayMix: () -> Unit,
+    onSeekMix: (Float) -> Unit,
+    onSaveMix: () -> Unit,
+    onShareMix: (Boolean) -> Unit,
+    onMix: (TakeEntity, Float, Float, Boolean, Int) -> Unit,
+    onTrim: (TakeEntity, Long, Long, Int, Int) -> Unit,
+    onNeedLoop: () -> Unit,
 ) {
     LazyColumn(
         contentPadding = PaddingValues(start = 16.dp, end = 16.dp, top = 12.dp, bottom = 32.dp),
@@ -318,6 +337,13 @@ private fun TakesTab(
         }
         if (takes.isEmpty()) {
             item { Text("No recordings yet. Record one, or import a voice memo or demo you already have.", color = MaterialTheme.colorScheme.onSurfaceVariant) }
+        } else {
+            item {
+                MixCard(
+                    layers = mixLayers, reverb = reverb, ui = mixUi, player = mixPlayer,
+                    onReverb = onReverb, onPlay = onPlayMix, onSeek = onSeekMix, onSaveAsTake = onSaveMix, onShare = onShareMix,
+                )
+            }
         }
         items(takes, key = { it.id }) { take ->
             TakeCard(
@@ -328,6 +354,9 @@ private fun TakesTab(
                 onAddMarker = { onAddMarker(take, it) }, onDeleteMarker = onDeleteMarker, onRenameMarker = onRenameMarker,
                 onRename = { onRename(take, it) }, onNote = { onNote(take, it) }, onDelete = { onDelete(take) },
                 onShare = { onShare(take, it) }, onSaveCopy = { onSaveCopy(take, it) },
+                onMix = { v, p, m, o -> onMix(take, v, p, m, o) },
+                onTrim = { s, e, fi, fo -> onTrim(take, s, e, fi, fo) },
+                onNeedLoop = onNeedLoop,
             )
         }
     }
@@ -353,7 +382,11 @@ private fun TakeCard(
     onDelete: () -> Unit,
     onShare: (Boolean) -> Unit,
     onSaveCopy: (Boolean) -> Unit,
+    onMix: (Float, Float, Boolean, Int) -> Unit,
+    onTrim: (Long, Long, Int, Int) -> Unit,
+    onNeedLoop: () -> Unit,
 ) {
+    var trimming by remember { mutableStateOf(false) }
     var menu by remember { mutableStateOf(false) }
     var renaming by remember { mutableStateOf(false) }
     var noting by remember { mutableStateOf(false) }
@@ -385,6 +418,10 @@ private fun TakeCard(
                     if (isWav) DropdownMenuItem(text = { Text("Share as M4A (small)") }, onClick = { menu = false; onShare(true) })
                     DropdownMenuItem(text = { Text(if (isWav) "Save a WAV copy..." else "Save a copy...") }, onClick = { menu = false; onSaveCopy(false) })
                     if (isWav) DropdownMenuItem(text = { Text("Save an M4A copy...") }, onClick = { menu = false; onSaveCopy(true) })
+                    DropdownMenuItem(text = { Text("Trim to the loop...") }, onClick = {
+                        menu = false
+                        if (player?.loopStartMs != null && player.loopEndMs != null) trimming = true else onNeedLoop()
+                    })
                     DropdownMenuItem(text = { Text("Delete take") }, onClick = { menu = false; confirmDelete = true })
                 }
             }
@@ -449,9 +486,17 @@ private fun TakeCard(
                     }
                 }
             }
+            MixControls(take, onChange = onMix)
         }
     }
 
+    if (trimming && player?.loopStartMs != null && player.loopEndMs != null) {
+        TrimDialog(
+            startMs = player.loopStartMs, endMs = player.loopEndMs,
+            onConfirm = { fadeIn, fadeOut -> trimming = false; onTrim(player.loopStartMs, player.loopEndMs, fadeIn, fadeOut) },
+            onDismiss = { trimming = false },
+        )
+    }
     if (renaming) TextPromptDialog("Rename take", "Name", take.label, "Save", { onRename(it); renaming = false }, { renaming = false })
     if (noting) TextPromptDialog("Note for this take", "Note", take.note, "Save", { onNote(it); noting = false }, { noting = false }, allowEmpty = true, singleLine = false)
     if (confirmDelete) {

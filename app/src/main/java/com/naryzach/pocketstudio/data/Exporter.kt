@@ -24,11 +24,16 @@ class Exporter(private val context: Context, private val files: AudioFiles) {
      * The take as a file with a human name ("Chorus idea - Take 2.wav"). [asM4a] squeezes a WAV to AAC first (about a tenth of
      * the size); anything that isn't a WAV is already compressed and goes out unchanged.
      */
-    suspend fun exportTake(take: TakeEntity, ideaTitle: String, asM4a: Boolean, onProgress: (Float) -> Unit = {}): Result<Exported> =
+    suspend fun exportTake(take: TakeEntity, ideaTitle: String, asM4a: Boolean, onProgress: (Float) -> Unit = {}): Result<Exported> {
+        val source = files.file(take.fileName)
+        if (!source.isFile) return Result.failure(IllegalStateException("The audio file for this take is missing from the phone."))
+        return exportAudio(source, AudioFiles.safeName("$ideaTitle - ${take.label}"), asM4a, onProgress)
+    }
+
+    /** Any audio file as [baseName].wav/.m4a (or its own extension when it isn't a WAV): the one place a copy for sharing is made. */
+    suspend fun exportAudio(source: File, baseName: String, asM4a: Boolean, onProgress: (Float) -> Unit = {}): Result<Exported> =
         withContext(Dispatchers.IO) {
-            val source = files.file(take.fileName)
-            if (!source.isFile) return@withContext Result.failure(IllegalStateException("The audio file for this take is missing from the phone."))
-            val base = AudioFiles.safeName("$ideaTitle - ${take.label}")
+            val base = AudioFiles.safeName(baseName)
             val ext = source.extension.ifEmpty { "wav" }
             if (asM4a && ext.equals("wav", true)) {
                 val out = files.newExportFile("$base.m4a")

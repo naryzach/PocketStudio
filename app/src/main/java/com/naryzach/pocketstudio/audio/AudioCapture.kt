@@ -58,6 +58,10 @@ class AudioCapture(private val context: Context) {
 
     val isRecording get() = running
 
+    /** [System.nanoTime] just after the microphone was started: what a backing track's start is measured against. */
+    @Volatile var startedAtNanos = 0L
+        private set
+
     fun hasPermission() = ContextCompat.checkSelfPermission(context, android.Manifest.permission.RECORD_AUDIO) == PackageManager.PERMISSION_GRANTED
 
     /** Starts recording into [file]. Returns an error message, or null when recording began. */
@@ -94,6 +98,7 @@ class AudioCapture(private val context: Context) {
         resetState()
         running = true
         rec.startRecording()
+        startedAtNanos = System.nanoTime()
         thread = Thread({ pump(rec, wav, rate) }, "pocketstudio-capture").also { it.start() }
         return null
     }

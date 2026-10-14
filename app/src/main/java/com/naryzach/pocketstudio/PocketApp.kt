@@ -3,11 +3,13 @@ package com.naryzach.pocketstudio
 import android.app.Application
 import com.naryzach.pocketstudio.audio.AudioCapture
 import com.naryzach.pocketstudio.audio.AudioFiles
+import com.naryzach.pocketstudio.audio.BackingPlayer
 import com.naryzach.pocketstudio.audio.Metronome
 import com.naryzach.pocketstudio.audio.RecordingController
 import com.naryzach.pocketstudio.audio.TakePlayer
 import com.naryzach.pocketstudio.audio.Tuner
 import com.naryzach.pocketstudio.data.Exporter
+import com.naryzach.pocketstudio.data.MixManager
 import com.naryzach.pocketstudio.data.StudioRepository
 import com.naryzach.pocketstudio.data.backup.SyncManager
 import com.naryzach.pocketstudio.data.db.AppDatabase
@@ -29,8 +31,9 @@ class AppContainer(app: Application) {
     val exporter = Exporter(app, files)
     val player = TakePlayer()
     val tuner = Tuner(app)
+    val mix = MixManager(db, files)
     val sync = SyncManager(app, db, settings, secrets, files)
-    val recording = RecordingController(app, AudioCapture(app), Metronome(), repo, settings, files, scope)
+    val recording = RecordingController(app, AudioCapture(app), Metronome(), repo, settings, files, scope, mix, BackingPlayer())
 }
 
 class PocketApp : Application() {

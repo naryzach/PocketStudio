@@ -95,6 +95,68 @@ object AudioDecoder {
     }
 }
 
+/** Turns an MP3, M4A, FLAC or OGG into a plain 16-bit WAV, which is the form layers are mixed from. Mono or stereo only. */
+object AudioToWav {
+    fun decode(src: File, dst: File): Boolean {
+        val extractor = MediaExtractor()
+        var codec: MediaCodec? = null
+        var writer: WavWriter? = null
+        try {
+            extractor.setDataSource(src.absolutePath)
+            val index = (0 until extractor.trackCount).firstOrNull {
+                extractor.getTrackFormat(it).getString(MediaFormat.KEY_MIME)?.startsWith("audio/") == true
+            } ?: return false
+            extractor.selectTrack(index)
+            val format = extractor.getTrackFormat(index)
+            codec = MediaCodec.createDecoderByType(format.getString(MediaFormat.KEY_MIME) ?: return false)
+            codec.configure(format, null, null, 0)
+            codec.start()
+            var rate = format.getInteger(MediaFormat.KEY_SAMPLE_RATE)
+            var channels = format.getInteger(MediaFormat.KEY_CHANNEL_COUNT)
+            val info = MediaCodec.BufferInfo()
+            var inputDone = false
+            var outputDone = false
+            while (!outputDone) {
+                if (!inputDone) {
+                    val inIndex = codec.dequeueInputBuffer(10_000)
+                    if (inIndex >= 0) {
+                        val size = extractor.readSampleData(codec.getInputBuffer(inIndex)!!, 0)
+                        if (size < 0) { codec.queueInputBuffer(inIndex, 0, 0, 0, MediaCodec.BUFFER_FLAG_END_OF_STREAM); inputDone = true }
+                        else { codec.queueInputBuffer(inIndex, 0, size, extractor.sampleTime, 0); extractor.advance() }
+                    }
+                }
+                val outIndex = codec.dequeueOutputBuffer(info, 10_000)
+                when {
+                    outIndex == MediaCodec.INFO_OUTPUT_FORMAT_CHANGED -> {
+                        rate = codec.outputFormat.getInteger(MediaFormat.KEY_SAMPLE_RATE)
+                        channels = codec.outputFormat.getInteger(MediaFormat.KEY_CHANNEL_COUNT)
+                    }
+                    outIndex >= 0 -> {
+                        if (channels !in 1..2) return false
+                        val w = writer ?: WavWriter(dst, rate, channels).also { writer = it }
+                        val buf = codec.getOutputBuffer(outIndex)!!
+                        buf.position(info.offset).limit(info.offset + info.size)
+                        val shorts = buf.order(ByteOrder.nativeOrder()).asShortBuffer()
+                        val pcm = ShortArray(shorts.remaining())
+                        shorts.get(pcm)
+                        w.write(pcm, pcm.size)
+                        codec.releaseOutputBuffer(outIndex, false)
+                        if (info.flags and MediaCodec.BUFFER_FLAG_END_OF_STREAM != 0) outputDone = true
+                    }
+                }
+            }
+            return writer != null
+        } catch (e: Exception) {
+            return false
+        } finally {
+            runCatching { writer?.close() }
+            runCatching { codec?.stop() }
+            runCatching { codec?.release() }
+            runCatching { extractor.release() }
+        }
+    }
+}
+
 /** Squeezes a WAV into AAC in an M4A container: about a tenth of the size, playable and shareable anywhere. */
 object M4aEncoder {
     fun encode(wav: File, out: File, onProgress: (Float) -> Unit = {}): Boolean {

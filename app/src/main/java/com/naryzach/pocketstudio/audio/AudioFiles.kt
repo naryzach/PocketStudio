@@ -12,6 +12,12 @@ class AudioFiles(context: Context) {
     /** Scratch space for exports handed to the share sheet; cleared whenever the app starts. */
     val exportDir: File = File(appContext.cacheDir, "exports").apply { mkdirs() }
 
+    /** Rendered mixes and backing tracks: cheap to rebuild, so they live in the cache. */
+    val mixDir: File = File(appContext.cacheDir, "mix").apply { mkdirs() }
+
+    /** Imported MP3/M4A files turned into WAV once, so they can be mixed. */
+    val decodedDir: File = File(appContext.cacheDir, "decoded").apply { mkdirs() }
+
     fun file(fileName: String) = File(dir, fileName)
 
     fun newExportFile(name: String): File = File(exportDir, safeName(name)).also { it.parentFile?.mkdirs() }

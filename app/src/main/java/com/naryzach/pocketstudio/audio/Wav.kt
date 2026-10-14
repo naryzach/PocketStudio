@@ -171,5 +171,7 @@ object Peaks {
     fun decode(text: String): ByteArray = if (text.isEmpty()) ByteArray(0) else runCatching { Base64.getDecoder().decode(text) }.getOrDefault(ByteArray(0))
 
     /** 0f..1f heights. */
-    fun heights(text: String): FloatArray = decode(text).let { b -> FloatArray(b.size) { (b[it].toInt() and 0xFF) / 255f } }
+    fun heights(text: String): FloatArray = heights(decode(text))
+
+    fun heights(bytes: ByteArray): FloatArray = FloatArray(bytes.size) { (bytes[it].toInt() and 0xFF) / 255f }
 }

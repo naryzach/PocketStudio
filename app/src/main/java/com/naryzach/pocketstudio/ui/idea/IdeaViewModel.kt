@@ -5,7 +5,9 @@ import android.net.Uri
 import androidx.lifecycle.ViewModel
 import androidx.lifecycle.viewModelScope
 import com.naryzach.pocketstudio.AppContainer
+import com.naryzach.pocketstudio.audio.Peaks
 import com.naryzach.pocketstudio.audio.PlayerState
+import com.naryzach.pocketstudio.audio.Wav
 import com.naryzach.pocketstudio.data.Exported
 import com.naryzach.pocketstudio.data.db.IdeaEntity
 import com.naryzach.pocketstudio.data.db.MarkerEntity
@@ -132,6 +134,87 @@ class IdeaViewModel(private val c: AppContainer, val ideaId: String) : ViewModel
             if (failed > 0) message.value = "$failed file${if (failed == 1) "" else "s"} couldn't be read as audio."
         }
     }
+
+    // ---- layers: the mix, trimming ------------------------------------------------------------------------------
+
+    /** What the Mix card needs to draw: the rendered waveform and whether a render is running. */
+    data class MixUi(val peaks: FloatArray = FloatArray(0), val durationMs: Long = 0, val rendering: Boolean = false)
+
+    val mixUi = MutableStateFlow(MixUi())
+    val mixPlayerId get() = "mix:$ideaId"
+
+    fun setTakeMix(take: TakeEntity, volume: Float, pan: Float, inMix: Boolean, offsetMs: Int) {
+        viewModelScope.launch { c.repo.setTakeMix(take.id, volume, pan, inMix, offsetMs) }
+    }
+
+    fun setReverb(percent: Int) { viewModelScope.launch { c.repo.setReverb(ideaId, percent) } }
+
+    /** Renders the mix (instant when nothing changed since last time) and plays or pauses it. */
+    fun playMix() {
+        viewModelScope.launch {
+            val rendered = renderMix() ?: return@launch
+            c.player.toggle(mixPlayerId, rendered.file, rendered.durationMs)
+        }
+    }
+
+    fun seekMix(fraction: Float) {
+        viewModelScope.launch {
+            val rendered = renderMix() ?: return@launch
+            if (player.value.takeId != mixPlayerId) c.player.toggle(mixPlayerId, rendered.file, rendered.durationMs)
+            c.player.seekTo((fraction * rendered.durationMs).toLong())
+        }
+    }
+
+    private suspend fun renderMix(): com.naryzach.pocketstudio.data.RenderedMix? {
+        mixUi.value = mixUi.value.copy(rendering = true)
+        val rendered = c.mix.render(ideaId, null, withReverb = true, name = "mix")
+        if (rendered == null) {
+            mixUi.value = mixUi.value.copy(rendering = false)
+            message.value = "Switch \"In mix\" on for the takes that should play together."
+            return null
+        }
+        if (rendered.changed) c.player.releaseIf(mixPlayerId) // the player still holds the old render
+        val peaks = if (rendered.changed || mixUi.value.peaks.isEmpty()) {
+            kotlinx.coroutines.withContext(kotlinx.coroutines.Dispatchers.Default) { Peaks.heights(Wav.peaks(rendered.file)) }
+        } else mixUi.value.peaks
+        mixUi.value = MixUi(peaks, rendered.durationMs, rendering = false)
+        return rendered
+    }
+
+    /** Keeps the rendered mix as a take of its own, so it can be shared, backed up, or layered over again. */
+    fun saveMixAsTake() {
+        viewModelScope.launch {
+            val rendered = renderMix() ?: return@launch
+            val layers = takes.value.count { it.inMix }
+            val saved = c.repo.addDerivedTake(ideaId, rendered.file, "Mix", "Rendered from $layers layer${if (layers == 1) "" else "s"}")
+            message.value = if (saved != null) "Saved the mix as a new take." else "Couldn't save the mix."
+        }
+    }
+
+    fun exportMix(asM4a: Boolean, done: (Exported) -> Unit) {
+        viewModelScope.launch {
+            busy.value = if (asM4a) "Converting the mix to M4A..." else "Preparing the mix..."
+            val rendered = renderMix()
+            if (rendered != null) {
+                c.exporter.exportAudio(rendered.file, "${idea.value?.title ?: "Idea"} - Mix", asM4a)
+                    .onSuccess(done).onFailure { message.value = it.message ?: "Couldn't export that." }
+            }
+            busy.value = null
+        }
+    }
+
+    /** Saves [startMs]..[endMs] of [take] as a new take, with fades. The original is kept. */
+    fun trimTake(take: TakeEntity, startMs: Long, endMs: Long, fadeInMs: Int, fadeOutMs: Int) {
+        viewModelScope.launch {
+            busy.value = "Trimming..."
+            val file = c.mix.trimmedCopy(take, startMs, endMs, fadeInMs, fadeOutMs)
+            val saved = file?.let { c.repo.addDerivedTake(ideaId, it, "${take.label} (trimmed)", "Cut from ${take.label}") }
+            busy.value = null
+            message.value = if (saved != null) "Saved the trimmed copy as a new take." else "Couldn't trim that take."
+        }
+    }
+
+    fun tell(text: String) { message.value = text }
 
     fun deleteMarker(marker: MarkerEntity) { viewModelScope.launch { c.repo.deleteMarker(marker.id) } }
     fun renameMarker(marker: MarkerEntity, label: String) { viewModelScope.launch { c.repo.renameMarker(marker.id, label) } }

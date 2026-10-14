@@ -36,6 +36,7 @@ import androidx.compose.material.icons.filled.Stop
 import androidx.compose.material3.AlertDialog
 import androidx.compose.material3.Card
 import androidx.compose.material3.CardDefaults
+import androidx.compose.material3.Checkbox
 import androidx.compose.material3.ExperimentalMaterial3Api
 import androidx.compose.material3.FilterChip
 import androidx.compose.material3.Icon
@@ -73,6 +74,7 @@ import com.naryzach.pocketstudio.audio.Headphones
 import com.naryzach.pocketstudio.audio.RecPhase
 import com.naryzach.pocketstudio.data.SavedRecording
 import com.naryzach.pocketstudio.data.db.IdeaEntity
+import com.naryzach.pocketstudio.data.db.TakeEntity
 import com.naryzach.pocketstudio.music.TabCodec
 import com.naryzach.pocketstudio.ui.idea.ChordLyricsView
 import com.naryzach.pocketstudio.ui.idea.TabReadOnly
@@ -80,6 +82,7 @@ import kotlinx.coroutines.launch
 import com.naryzach.pocketstudio.ui.components.LevelMeter
 import com.naryzach.pocketstudio.ui.components.LiveWave
 import com.naryzach.pocketstudio.ui.components.Notice
+import com.naryzach.pocketstudio.ui.components.formatClock
 import com.naryzach.pocketstudio.ui.components.formatClockTenths
 import com.naryzach.pocketstudio.ui.rememberContainer
 import com.naryzach.pocketstudio.ui.theme.studio
@@ -107,13 +110,17 @@ fun RecordScreen(
     var confirmLeave by remember { mutableStateOf(false) }
     val followScroll = rememberScrollState()
     val scope = rememberCoroutineScope()
+    val ideaTakes by produceState(emptyList<TakeEntity>(), ideaId) { value = ideaId?.let { container.repo.takesNow(it) }.orEmpty() }
+    // which layers to hear while recording: the ones in the mix, until the person chooses otherwise
+    var chosenBacking by remember { mutableStateOf<Set<String>?>(null) }
+    val backing = chosenBacking ?: ideaTakes.filter { it.inMix }.map { it.id }.toSet()
 
     val permissions = rememberLauncherForActivityResult(ActivityResultContracts.RequestMultiplePermissions()) { granted ->
-        if (granted[Manifest.permission.RECORD_AUDIO] == true) rc.start(ideaId)
+        if (granted[Manifest.permission.RECORD_AUDIO] == true) rc.start(ideaId, backing.toList())
     }
     fun begin() {
         scope.launch { followScroll.scrollTo(0) } // the lyrics or tab start from the top for every take
-        if (rc.capture.hasPermission()) rc.start(ideaId)
+        if (rc.capture.hasPermission()) rc.start(ideaId, backing.toList())
         else permissions.launch(
             if (Build.VERSION.SDK_INT >= 33) arrayOf(Manifest.permission.RECORD_AUDIO, Manifest.permission.POST_NOTIFICATIONS)
             else arrayOf(Manifest.permission.RECORD_AUDIO),
@@ -163,8 +170,13 @@ fun RecordScreen(
             Text(
                 when (phase) {
                     RecPhase.IDLE -> "Ready"
+                    RecPhase.PREPARING -> "Preparing the backing track..."
                     RecPhase.COUNT_IN -> "Count-in..."
-                    RecPhase.RECORDING -> if (session.clickOn) "Recording with click" else "Recording"
+                    RecPhase.RECORDING -> when {
+                        session.backingCount > 0 -> "Recording over ${session.backingCount} layer${if (session.backingCount == 1) "" else "s"}"
+                        session.clickOn -> "Recording with click"
+                        else -> "Recording"
+                    }
                     RecPhase.SAVING -> "Saving..."
                 },
                 style = MaterialTheme.typography.titleMedium, color = MaterialTheme.colorScheme.onSurfaceVariant,
@@ -183,7 +195,7 @@ fun RecordScreen(
                     .clickable(enabled = phase != RecPhase.SAVING) {
                         when (phase) {
                             RecPhase.IDLE -> begin()
-                            RecPhase.COUNT_IN -> rc.discard()
+                            RecPhase.PREPARING, RecPhase.COUNT_IN -> rc.discard()
                             RecPhase.RECORDING -> rc.stopAndSave()
                             RecPhase.SAVING -> Unit
                         }
@@ -199,7 +211,7 @@ fun RecordScreen(
             Text(
                 when (phase) {
                     RecPhase.IDLE -> "Tap to record"
-                    RecPhase.COUNT_IN -> "Tap to cancel"
+                    RecPhase.PREPARING, RecPhase.COUNT_IN -> "Tap to cancel"
                     RecPhase.RECORDING -> "Tap to stop and save"
                     RecPhase.SAVING -> ""
                 },
@@ -224,6 +236,13 @@ fun RecordScreen(
                     onBpm = { v -> container.settings.update { it.copy(bpm = v.coerceIn(30, 300)) } },
                     onCountIn = { v -> container.settings.update { it.copy(countInBeats = v) } },
                     onClick = { v -> container.settings.update { it.copy(clickWhileRecording = v) } },
+                )
+            }
+
+            if (phase == RecPhase.IDLE && ideaTakes.isNotEmpty()) {
+                PlayAlongCard(
+                    takes = ideaTakes, selected = backing, headphones = remember(phase) { Headphones.connected(context) },
+                    onToggle = { id -> chosenBacking = if (id in backing) backing - id else backing + id },
                 )
             }
 
@@ -300,6 +319,34 @@ private fun FollowAlong(
             Row(verticalAlignment = Alignment.CenterVertically) {
                 Text(if (speed == 0) "Auto-scroll off" else "Auto-scroll $speed", style = MaterialTheme.typography.labelMedium, modifier = Modifier.width(110.dp))
                 Slider(value = speed.toFloat(), onValueChange = { onSpeed(it.roundToInt()) }, valueRange = 0f..10f, steps = 9, modifier = Modifier.weight(1f))
+            }
+        }
+    }
+}
+
+/** Pick earlier takes to hear while recording, so the new take is a layer over them. */
+@Composable
+private fun PlayAlongCard(takes: List<TakeEntity>, selected: Set<String>, headphones: Boolean, onToggle: (String) -> Unit) {
+    Card(Modifier.fillMaxWidth(), colors = CardDefaults.cardColors(containerColor = MaterialTheme.colorScheme.surfaceContainerLow)) {
+        Column(Modifier.padding(16.dp), verticalArrangement = Arrangement.spacedBy(4.dp)) {
+            Text("Play along", style = MaterialTheme.typography.titleMedium)
+            Text(
+                if (selected.isEmpty()) "Tick the takes you want to hear while you record, and the new take becomes a layer over them."
+                else "You will hear ${selected.size} take${if (selected.size == 1) "" else "s"} while you record. The new take joins the mix.",
+                style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant,
+            )
+            takes.forEach { t ->
+                Row(verticalAlignment = Alignment.CenterVertically) {
+                    Checkbox(checked = t.id in selected, onCheckedChange = { onToggle(t.id) })
+                    Text(t.label, style = MaterialTheme.typography.bodyLarge, modifier = Modifier.weight(1f))
+                    Text(formatClock(t.durationMs), style = MaterialTheme.typography.labelMedium, color = MaterialTheme.colorScheme.onSurfaceVariant)
+                }
+            }
+            if (selected.isNotEmpty() && !headphones) {
+                Notice(
+                    "Plug in headphones first. Through the speaker, the backing would be picked up by the microphone and recorded into the new take.",
+                    container = MaterialTheme.studio.recordContainer, content = MaterialTheme.colorScheme.onSurface,
+                )
             }
         }
     }

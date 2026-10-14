@@ -106,15 +106,22 @@ class StudioRepository(
 
     // ---- takes -------------------------------------------------------------------------------------------------
 
-    /** Stores a finished recording as a take of [ideaId], or of a brand new idea when that is null. */
-    suspend fun saveRecording(ideaId: String?, takeId: String, audio: CapturedAudio, markersMs: List<Long>): SavedRecording {
+    /**
+     * Stores a finished recording as a take of [ideaId], or of a brand new idea when that is null.
+     * A layer recorded over a backing joins the mix, shifted by [offsetMs] to line up with it.
+     */
+    suspend fun saveRecording(
+        ideaId: String?, takeId: String, audio: CapturedAudio, markersMs: List<Long>,
+        inMix: Boolean = false, offsetMs: Int = 0,
+    ): SavedRecording {
         val target = ideaId ?: newIdea()
         val number = takes.listFor(target).size + 1
         takes.insert(
             TakeEntity(
-                id = takeId, ideaId = target, fileName = audio.file.name, label = "Take $number", note = "",
+                id = takeId, ideaId = target, fileName = audio.file.name, label = if (inMix) "Layer $number" else "Take $number", note = "",
                 durationMs = audio.durationMs, sizeBytes = audio.file.length(), sampleRate = audio.sampleRate, channels = audio.channels,
                 peaks = Peaks.encode(audio.peaks), clipped = audio.clipped, createdAt = now(),
+                inMix = inMix, offsetMs = offsetMs.coerceIn(-2000, 2000),
             )
         )
         markersMs.forEachIndexed { i, ms -> markers.insert(MarkerEntity(newId(), takeId, ms, "Mark ${i + 1}")) }
@@ -154,6 +161,26 @@ class StudioRepository(
             Result.failure(e)
         }
     }
+
+    /** Adds a finished 16-bit WAV (a trimmed copy, a saved mix) to [ideaId] as a take of its own. The file is copied into the library. */
+    suspend fun addDerivedTake(ideaId: String, wav: File, label: String, note: String): SavedRecording? = withContext(Dispatchers.IO) {
+        val info = Wav.info(wav) ?: return@withContext null
+        val takeId = newId()
+        val dest = files.file("$takeId.wav")
+        wav.copyTo(dest, overwrite = true)
+        takes.insert(
+            TakeEntity(
+                id = takeId, ideaId = ideaId, fileName = dest.name, label = label, note = note,
+                durationMs = info.durationMs, sizeBytes = dest.length(), sampleRate = info.sampleRate, channels = info.channels,
+                peaks = Peaks.encode(Wav.peaks(dest)), clipped = false, createdAt = now(),
+            )
+        )
+        ideas.touch(ideaId, now())
+        onChanged()
+        SavedRecording(ideaId, takeId)
+    }
+
+    suspend fun takesNow(ideaId: String): List<TakeEntity> = takes.listFor(ideaId).sortedBy { it.createdAt }
 
     suspend fun renameTake(id: String, label: String) { takes.setLabel(id, label.trim().ifEmpty { "Take" }); touchOwner(id) }
     suspend fun setTakeNote(id: String, note: String) { takes.setNote(id, note); touchOwner(id) }
