@@ -21,7 +21,6 @@ import androidx.compose.material.icons.filled.LibraryMusic
 import androidx.compose.material.icons.filled.Mic
 import androidx.compose.material.icons.filled.MusicNote
 import androidx.compose.material.icons.filled.Stop
-import androidx.compose.material.icons.filled.Tune
 import androidx.compose.material3.HorizontalDivider
 import androidx.compose.material3.Icon
 import androidx.compose.material3.MaterialTheme
@@ -46,7 +45,7 @@ import com.naryzach.pocketstudio.ui.theme.studio
 /** The four places the bar leads to, two each side of the record circle. */
 enum class Dest(val route: String, val label: String, val icon: ImageVector) {
     SESSIONS("library", "Sessions", Icons.Filled.LibraryMusic),
-    TUNER("tuner", "Tuner", Icons.Filled.Tune),
+    TUNER("tuner", "Tuner", TuningFork),
     CHORDS("chords", "Chords", Icons.Filled.MusicNote),
     STUDIO("studio", "Studio", Icons.Filled.GraphicEq),
 }

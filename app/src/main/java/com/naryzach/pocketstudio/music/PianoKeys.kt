@@ -2,6 +2,24 @@ package com.naryzach.pocketstudio.music
 
 import kotlin.math.abs
 
+/** What the keys are called: a white key by its letter (the Cs with their octave, C4 being middle C), a black key by its sharp and its flat. */
+object KeyNames {
+    private val WHITE = mapOf(0 to "C", 2 to "D", 4 to "E", 5 to "F", 7 to "G", 9 to "A", 11 to "B")
+    private val SHARP = mapOf(1 to "C#", 3 to "D#", 6 to "F#", 8 to "G#", 10 to "A#")
+    private val FLAT = mapOf(1 to "Db", 3 to "Eb", 6 to "Gb", 8 to "Ab", 10 to "Bb")
+
+    fun isC(midi: Int) = Math.floorMod(midi, 12) == 0
+
+    /** "C4" for the Cs, the plain letter for the other white keys, and "" for a black key. */
+    fun white(midi: Int): String {
+        val letter = WHITE[Math.floorMod(midi, 12)] ?: return ""
+        return if (isC(midi)) letter + (midi / 12 - 1) else letter
+    }
+
+    fun sharp(midi: Int): String = SHARP[Math.floorMod(midi, 12)].orEmpty()
+    fun flat(midi: Int): String = FLAT[Math.floorMod(midi, 12)].orEmpty()
+}
+
 /**
  * An on-screen keyboard: [octaves] octaves of keys starting at the C [lowMidi], plus the C on top, in a box [width] by [height].
  * Which keys there are, where they sit, and which one a touch lands on (black keys sit on top of the white ones).

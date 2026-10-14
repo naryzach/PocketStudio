@@ -86,6 +86,7 @@ import androidx.compose.ui.text.TextStyle
 import androidx.compose.ui.text.drawText
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.rememberTextMeasurer
+import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
@@ -94,6 +95,7 @@ import com.naryzach.pocketstudio.audio.KeySound
 import com.naryzach.pocketstudio.data.NotationKind
 import kotlinx.coroutines.delay
 import com.naryzach.pocketstudio.music.ChordTheory
+import com.naryzach.pocketstudio.music.KeyNames
 import com.naryzach.pocketstudio.music.KeyboardGeometry
 import com.naryzach.pocketstudio.music.Tunings
 import com.naryzach.pocketstudio.ui.components.formatClock
@@ -308,6 +310,24 @@ private fun Keyboard(low: Int, octaves: Int, held: Set<Int>, lit: Set<Int>, litC
         val w = with(androidx.compose.ui.platform.LocalDensity.current) { maxWidth.toPx() }
         val h = with(androidx.compose.ui.platform.LocalDensity.current) { maxHeight.toPx() }
         val geo = remember(low, octaves, w, h) { KeyboardGeometry(low, octaves, w, h) }
+        // every key says what it is: the Cs in bold with their octave, the black keys with their sharp over their flat
+        val whiteLabels = remember(geo) {
+            geo.whites.map { m ->
+                val c = KeyNames.isC(m)
+                measurer.measure(
+                    KeyNames.white(m),
+                    TextStyle(fontSize = if (c) 13.sp else 11.sp, fontWeight = if (c) FontWeight.Bold else FontWeight.Normal, color = if (c) Color(0xFF1C1C1E) else Color(0xFF6E6E68)),
+                )
+            }
+        }
+        val blackLabels = remember(geo) {
+            geo.blacks.map { b ->
+                measurer.measure(
+                    KeyNames.sharp(b.midi) + "\n" + KeyNames.flat(b.midi),
+                    TextStyle(fontSize = 9.sp, lineHeight = 11.sp, textAlign = TextAlign.Center, color = Color(0xFFD6D6D0)),
+                )
+            }
+        }
         // an inward swipe from the screen edge is the Back gesture: leave the keys alone while playing them
         val view = LocalView.current
         var bounds by remember { mutableStateOf<androidx.compose.ui.geometry.Rect?>(null) }
@@ -351,10 +371,8 @@ private fun Keyboard(low: Int, octaves: Int, held: Set<Int>, lit: Set<Int>, litC
                 val x = geo.whiteLeft(i)
                 drawRoundRect(if (midi in held) primary.copy(alpha = 0.55f) else if (midi in lit) litColor.copy(alpha = 0.7f) else ivory, Offset(x + 0.5f, -radius.y), Size(geo.keyWidth - 1f, size.height + radius.y), radius)
                 drawLine(line, Offset(x, 0f), Offset(x, size.height), 1.dp.toPx())
-                if (Math.floorMod(midi, 12) == 0) {
-                    val label = measurer.measure("C${midi / 12 - 1}", TextStyle(fontSize = 11.sp, color = Color(0xFF55554F)))
-                    drawText(label, topLeft = Offset(x + (geo.keyWidth - label.size.width) / 2, size.height - label.size.height - 6.dp.toPx()))
-                }
+                val label = whiteLabels[i]
+                drawText(label, topLeft = Offset(x + (geo.keyWidth - label.size.width) / 2, size.height - label.size.height - 6.dp.toPx()))
             }
             drawLine(line, Offset(size.width - 0.5f, 0f), Offset(size.width - 0.5f, size.height), 1.dp.toPx())
             // a lit note out of sight is marked at the edge it lies beyond, so there is a hint to move the octave
@@ -365,11 +383,13 @@ private fun Keyboard(low: Int, octaves: Int, held: Set<Int>, lit: Set<Int>, litC
             if (lit.any { it > geo.whites.last() }) {
                 drawPath(Path().apply { moveTo(size.width, size.height / 2 - tri); lineTo(size.width - tri, size.height / 2); lineTo(size.width, size.height / 2 + tri); close() }, litColor)
             }
-            for (b in geo.blacks) {
+            geo.blacks.forEachIndexed { i, b ->
                 drawRoundRect(
                     if (b.midi in held) primary else if (b.midi in lit) litColor else ebony,
                     Offset(b.centerX - geo.blackWidth / 2, -radius.y), Size(geo.blackWidth, geo.blackHeight + radius.y), CornerRadius(5.dp.toPx()),
                 )
+                val label = blackLabels[i]
+                drawText(label, topLeft = Offset(b.centerX - label.size.width / 2f, geo.blackHeight - label.size.height - 6.dp.toPx()))
             }
         }
     }

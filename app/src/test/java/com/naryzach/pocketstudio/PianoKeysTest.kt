@@ -1,5 +1,6 @@
 package com.naryzach.pocketstudio
 
+import com.naryzach.pocketstudio.music.KeyNames
 import com.naryzach.pocketstudio.music.KeyboardGeometry
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertNull
@@ -83,5 +84,23 @@ class PianoKeysTest {
     fun blackKeysAreWhereThePitchClassesSay() {
         assertTrue(KeyboardGeometry.isBlack(61) && KeyboardGeometry.isBlack(70) && KeyboardGeometry.isBlack(58))
         assertTrue(!KeyboardGeometry.isBlack(60) && !KeyboardGeometry.isBlack(64) && !KeyboardGeometry.isBlack(65))
+    }
+
+    @Test
+    fun everyKeyHasAName() {
+        // white keys: letters, the Cs with their octave (middle C is C4)
+        assertEquals("C4", KeyNames.white(60)); assertEquals("D", KeyNames.white(62)); assertEquals("E", KeyNames.white(64))
+        assertEquals("F", KeyNames.white(65)); assertEquals("G", KeyNames.white(67)); assertEquals("A", KeyNames.white(69))
+        assertEquals("B", KeyNames.white(71)); assertEquals("C5", KeyNames.white(72)); assertEquals("C3", KeyNames.white(48))
+        assertTrue(KeyNames.isC(48) && KeyNames.isC(60) && !KeyNames.isC(61))
+        // black keys: a sharp and a flat
+        assertEquals("C#", KeyNames.sharp(61)); assertEquals("Db", KeyNames.flat(61))
+        assertEquals("F#", KeyNames.sharp(66)); assertEquals("Gb", KeyNames.flat(66))
+        assertEquals("A#", KeyNames.sharp(70)); assertEquals("Bb", KeyNames.flat(70))
+        assertEquals("", KeyNames.sharp(60)); assertEquals("", KeyNames.white(61))
+        // every key on a three-octave keyboard is named one way or the other
+        val geo = KeyboardGeometry(48, 3, 1000f, 300f)
+        assertTrue(geo.whites.all { KeyNames.white(it).isNotEmpty() })
+        assertTrue(geo.blacks.all { KeyNames.sharp(it.midi).isNotEmpty() && KeyNames.flat(it.midi).isNotEmpty() })
     }
 }
