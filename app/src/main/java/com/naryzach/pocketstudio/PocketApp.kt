@@ -7,6 +7,7 @@ import com.naryzach.pocketstudio.audio.BackingPlayer
 import com.naryzach.pocketstudio.audio.ChordEar
 import com.naryzach.pocketstudio.audio.LiveSynth
 import com.naryzach.pocketstudio.audio.Metronome
+import com.naryzach.pocketstudio.audio.PlaybackService
 import com.naryzach.pocketstudio.audio.PracticeClick
 import com.naryzach.pocketstudio.audio.RecordingController
 import com.naryzach.pocketstudio.audio.TakePlayer
@@ -24,6 +25,8 @@ import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.SupervisorJob
 import kotlinx.coroutines.flow.MutableStateFlow
+import kotlinx.coroutines.flow.distinctUntilChanged
+import kotlinx.coroutines.flow.map
 import kotlinx.coroutines.launch
 
 /** Everything the screens share. Built once, when the app starts. */
@@ -61,6 +64,10 @@ class PocketApp : Application() {
         container = AppContainer(this)
         container.files.clearExports()
         container.repo.onChanged = { container.sync.onDataChanged() }
+        // whenever sound starts playing, show it in a notification with Pause and Stop (and keep it going with another app in front)
+        container.scope.launch(Dispatchers.Main) {
+            container.player.state.map { it.playing }.distinctUntilChanged().collect { playing -> if (playing) PlaybackService.start(this@PocketApp) }
+        }
         container.scope.launch {
             container.repo.recoverOrphans()
             container.repo.purgeTrash()

@@ -120,7 +120,8 @@ fun TunerScreen() {
                     },
                     label = { Text("Any note") },
                 )
-                FilterChip(
+                // with no strings to tune to (Any note) there is nothing to mark, so the switch is not shown
+                if (!tuning.isChromatic) FilterChip(
                     selected = settings.tunerMarkTuned,
                     onClick = { container.settings.update { it.copy(tunerMarkTuned = !it.tunerMarkTuned) } },
                     label = { Text("Mark tuned strings") },

@@ -1,5 +1,6 @@
 package com.naryzach.pocketstudio.data.backup
 
+import android.annotation.SuppressLint
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.withContext
 import okhttp3.OkHttpClient
@@ -29,6 +30,7 @@ object PinnedTls {
         return factory.trustManagers.filterIsInstance<X509TrustManager>().first()
     }
 
+    @SuppressLint("CustomX509TrustManager") // checks with the system's own trust manager first; the pin only adds one certificate the user approved
     fun apply(builder: OkHttpClient.Builder, pinnedSha256: String) {
         if (pinnedSha256.isBlank()) return
         val system = systemTrustManager()
@@ -54,24 +56,34 @@ object PinnedTls {
 
     /**
      * Connects to [url] and reports the server's leaf certificate fingerprint so the user can decide whether to trust it.
-     * Sends no credentials and no data: it only looks at the TLS handshake.
+     *
+     * Nothing is trusted and nothing is sent: the handshake is started, the certificate the server presents is written down, and it is
+     * then refused, so the connection ends before any request, credential or data could cross it.
      */
+    @SuppressLint("CustomX509TrustManager") // trusts nothing: it only writes the certificate down and then refuses it
     suspend fun fetchFingerprint(url: String): String = withContext(Dispatchers.IO) {
-        val trustAll = object : X509TrustManager {
-            override fun checkClientTrusted(chain: Array<X509Certificate>, authType: String) {}
-            override fun checkServerTrusted(chain: Array<X509Certificate>, authType: String) {}
+        if (!url.trim().startsWith("https", ignoreCase = true)) throw BackupException("That address isn't using HTTPS, so there is no certificate to trust.")
+        var leaf: X509Certificate? = null
+        val looker = object : X509TrustManager {
+            override fun checkClientTrusted(chain: Array<X509Certificate>, authType: String) = throw CertificateException("Not used.")
             override fun getAcceptedIssuers(): Array<X509Certificate> = emptyArray()
+            override fun checkServerTrusted(chain: Array<X509Certificate>, authType: String) {
+                leaf = chain.firstOrNull()
+                throw CertificateException("Only looking at the certificate, not trusting it.")
+            }
         }
-        val context = SSLContext.getInstance("TLS").apply { init(null, arrayOf<TrustManager>(trustAll), null) }
+        val context = SSLContext.getInstance("TLS").apply { init(null, arrayOf<TrustManager>(looker), null) }
         val client = OkHttpClient.Builder()
-            .sslSocketFactory(context.socketFactory, trustAll)
-            .hostnameVerifier { _, _ -> true }
+            .sslSocketFactory(context.socketFactory, looker)
             .connectTimeout(10, TimeUnit.SECONDS).readTimeout(10, TimeUnit.SECONDS)
             .build()
-        client.newCall(Request.Builder().url(url).head().build()).execute().use { response ->
-            val leaf = response.handshake?.peerCertificates?.firstOrNull() as? X509Certificate
-                ?: throw BackupException("That address isn't using HTTPS, so there is no certificate to trust.")
-            fingerprint(leaf)
+        val failure = try {
+            client.newCall(Request.Builder().url(url.trim()).head().build()).execute().close()
+            null
+        } catch (e: Exception) {
+            e // expected: the certificate is refused on purpose
         }
+        val seen = leaf ?: throw BackupException("Couldn't reach that address to look at its certificate" + (failure?.message?.let { ": $it" } ?: "."))
+        fingerprint(seen)
     }
 }

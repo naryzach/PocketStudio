@@ -62,7 +62,7 @@ class SongViewModel(private val c: AppContainer, val ideaId: String) : ViewModel
             val rendered = c.mix.renderSong(ideaId, inUse = c.player.fileOf(songId))
             rendering.value = false
             if (rendered == null) { message.value = "Put a clip on a layer first."; return@launch }
-            c.player.toggle(songId, rendered.file, rendered.durationMs)
+            c.player.toggle(songId, rendered.file, rendered.durationMs, title = "${idea.value?.title ?: "Idea"} (song)")
             if (cursorMs.value > 0) c.player.seekTo(cursorMs.value)
         }
     }

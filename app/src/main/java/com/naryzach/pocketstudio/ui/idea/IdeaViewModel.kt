@@ -117,6 +117,9 @@ class IdeaViewModel(private val c: AppContainer, val ideaId: String) : ViewModel
     /** Whether [take] was played on the piano or drum kit and the player is not at normal speed: then its notes are played again at that speed. */
     private fun remadeAtSpeed(take: TakeEntity) = take.notesJson.isNotBlank() && kotlin.math.abs(player.value.speed - 1f) > 0.01f
 
+    /** What the playback notification calls a take. */
+    private fun titleOf(take: TakeEntity) = take.label.ifBlank { idea.value?.title ?: "Take" }
+
     private suspend fun playable(take: TakeEntity): Playable {
         val speed = player.value.speed
         val fx = c.mix.renderTakeFx(take, speed)
@@ -131,14 +134,14 @@ class IdeaViewModel(private val c: AppContainer, val ideaId: String) : ViewModel
         if (player.value.takeId == take.id) { then(); return }
         viewModelScope.launch {
             val p = playable(take)
-            c.player.toggle(take.id, p.file, p.durationMs, p.baked)
+            c.player.toggle(take.id, p.file, p.durationMs, p.baked, titleOf(take))
             then()
         }
     }
 
     fun togglePlay(take: TakeEntity) {
         if (player.value.takeId == take.id) c.player.toggle(take.id, c.repo.audioFile(take), take.durationMs) // already loaded: just pause or resume
-        else viewModelScope.launch { val p = playable(take); c.player.toggle(take.id, p.file, p.durationMs, p.baked) }
+        else viewModelScope.launch { val p = playable(take); c.player.toggle(take.id, p.file, p.durationMs, p.baked, titleOf(take)) }
     }
 
     /** Seeks within [take], starting it first when something else (or nothing) is loaded. */
@@ -240,7 +243,7 @@ class IdeaViewModel(private val c: AppContainer, val ideaId: String) : ViewModel
             // already loaded: it is kept up to date as things change, so pausing or resuming is instant
             if (player.value.takeId == mixPlayerId) { c.player.toggle(mixPlayerId, java.io.File(""), 0); return@launch }
             val rendered = renderMix() ?: return@launch
-            c.player.toggle(mixPlayerId, rendered.file, rendered.durationMs)
+            c.player.toggle(mixPlayerId, rendered.file, rendered.durationMs, title = "${idea.value?.title ?: "Idea"} (mix)")
         }
     }
 
@@ -251,7 +254,7 @@ class IdeaViewModel(private val c: AppContainer, val ideaId: String) : ViewModel
                 return@launch
             }
             val rendered = renderMix() ?: return@launch
-            c.player.toggle(mixPlayerId, rendered.file, rendered.durationMs)
+            c.player.toggle(mixPlayerId, rendered.file, rendered.durationMs, title = "${idea.value?.title ?: "Idea"} (mix)")
             c.player.seekTo((fraction * rendered.durationMs).toLong())
         }
     }
@@ -318,7 +321,7 @@ class IdeaViewModel(private val c: AppContainer, val ideaId: String) : ViewModel
             if (file == null) { message.value = "There is nothing written down to play yet."; return@launch }
             val id = notationPlayerId(kind)
             if (lastNotationFile != file.name) { c.player.releaseIf(id); lastNotationFile = file.name } // the music changed since it was last loaded
-            c.player.toggle(id, file, Wav.info(file)?.durationMs ?: 0L)
+            c.player.toggle(id, file, Wav.info(file)?.durationMs ?: 0L, title = "${current.title} (${if (kind == NotationKind.SCORE) "sheet music" else "tab"})")
         }
     }
 

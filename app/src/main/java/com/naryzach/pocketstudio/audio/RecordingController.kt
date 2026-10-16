@@ -28,9 +28,17 @@ data class RecSession(
     /** How many layers are playing as a backing while this one is recorded. */
     val backingCount: Int = 0,
     val error: String? = null,
+    /** The recording is paused: the clock stands still and nothing is kept until it is resumed. */
+    val paused: Boolean = false,
     /** Set when a recording was just saved; the screen shows it, then calls [RecordingController.consumeSaved]. */
     val saved: SavedRecording? = null,
-)
+) {
+    /**
+     * A plain recording can be paused. One made over layers or a click cannot: those keep playing, so pausing only the microphone
+     * would put the new take out of time with them.
+     */
+    val canPause get() = phase == RecPhase.RECORDING && backingCount == 0 && !clickOn
+}
 
 /**
  * Owns a recording from the tap on Record to the saved take. It lives for the whole life of the app (not the screen), so a
@@ -135,9 +143,23 @@ class RecordingController(
         _session.value = RecSession(phase = RecPhase.RECORDING, ideaId = ideaId, clickOn = click, backingCount = if (backingFile != null) backingCount else 0, error = notice)
     }
 
+    /** Holds a plain recording (see [RecSession.canPause]) until [resume]. Safe to call from the notification's button. */
+    fun pause() {
+        val s = _session.value
+        if (!s.canPause || s.paused) return
+        capture.pause()
+        _session.update { it.copy(paused = true) }
+    }
+
+    fun resume() {
+        if (!_session.value.paused) return
+        capture.resume()
+        _session.update { it.copy(paused = false) }
+    }
+
     /** Drops a marker at the current moment of the recording. */
     fun mark() {
-        if (_session.value.phase != RecPhase.RECORDING) return
+        if (_session.value.phase != RecPhase.RECORDING || _session.value.paused) return
         markersMs.add(capture.elapsedMs.value)
         _session.update { it.copy(markCount = markersMs.size) }
     }

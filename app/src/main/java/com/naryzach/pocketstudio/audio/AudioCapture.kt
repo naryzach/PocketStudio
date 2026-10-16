@@ -54,6 +54,9 @@ class AudioCapture(private val context: Context) {
     /** One loudness value per 50 ms of the current recording; shrunk to the stored waveform when it stops. */
     private var sliceStore = IntList(4096)
     @Volatile private var clippedFlag = false
+
+    /** While paused the microphone is still read (so nothing piles up) but nothing is kept, and the clock stands still. */
+    @Volatile private var paused = false
     @Volatile private var failure: String? = null
 
     val isRecording get() = running
@@ -94,6 +97,7 @@ class AudioCapture(private val context: Context) {
         }
 
         record = rec; writer = wav; target = file; sampleRate = rate
+        paused = false
         sliceStore = IntList(4096)
         resetState()
         running = true
@@ -125,6 +129,7 @@ class AudioCapture(private val context: Context) {
             val n = rec.read(buffer, 0, buffer.size)
             if (n < 0) { failure = "The microphone stopped delivering sound (error $n)."; break }
             if (n == 0) continue
+            if (paused) { _level.value = 0f; continue }
             var chunkMax = 0
             var hot = 0
             for (i in 0 until n) {
@@ -160,6 +165,13 @@ class AudioCapture(private val context: Context) {
         running = false
     }
 
+    val isPaused get() = paused
+
+    /** Stops keeping the sound until [resume]; what comes after joins on straight after what came before. */
+    fun pause() { if (running) paused = true }
+
+    fun resume() { paused = false }
+
     /** Stops recording and returns the file, or an error message when something went wrong along the way. */
     fun stop(): Result<CapturedAudio> {
         val rec = record
@@ -167,6 +179,7 @@ class AudioCapture(private val context: Context) {
         val file = target
         if (rec == null || wav == null || file == null) return Result.failure(IllegalStateException("Not recording."))
         running = false
+        paused = false
         runCatching { thread?.join(3000) }
         thread = null
         runCatching { rec.stop() }

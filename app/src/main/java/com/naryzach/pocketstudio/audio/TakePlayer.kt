@@ -2,7 +2,6 @@ package com.naryzach.pocketstudio.audio
 
 import android.media.AudioAttributes
 import android.media.MediaPlayer
-import android.os.Build
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.Job
@@ -17,6 +16,8 @@ import java.io.File
 
 data class PlayerState(
     val takeId: String? = null,
+    /** What is playing, in words, for the notification: a take's name, "My idea (mix)". */
+    val title: String = "",
     val playing: Boolean = false,
     val positionMs: Long = 0,
     val durationMs: Long = 0,
@@ -49,7 +50,7 @@ class TakePlayer {
     fun fileOf(takeId: String): File? = if (_state.value.takeId == takeId && player != null) loadedFile else null
 
     /** Starts [takeId] from the top, or toggles pause when it is already the loaded take. */
-    fun toggle(takeId: String, file: File, durationHintMs: Long, bakedSpeed: Float = 1f) {
+    fun toggle(takeId: String, file: File, durationHintMs: Long, bakedSpeed: Float = 1f, title: String? = null) {
         val current = _state.value
         if (current.takeId == takeId && player != null) {
             if (current.playing) pause() else resume()
@@ -57,7 +58,14 @@ class TakePlayer {
         }
         load(takeId, file, durationHintMs)
         baked = bakedSpeed
+        if (title != null) _state.value = _state.value.copy(title = title)
         resume()
+    }
+
+    /** Pauses what is playing, or plays what is paused: the notification's button. Does nothing when nothing is loaded. */
+    fun playPause() {
+        if (player == null) return
+        if (_state.value.playing) pause() else resume()
     }
 
     private fun load(takeId: String, file: File, durationHintMs: Long) {
@@ -128,7 +136,7 @@ class TakePlayer {
             mp.setOnSeekCompleteListener(null)
             if (player !== mp) return@setOnSeekCompleteListener // something else was loaded meanwhile
             if (s.playing) {
-                if (Build.VERSION.SDK_INT >= 23) runCatching { mp.playbackParams = mp.playbackParams.setSpeed(_state.value.speed / baked).setPitch(1f) }
+                runCatching { mp.playbackParams = mp.playbackParams.setSpeed(_state.value.speed / baked).setPitch(1f) }
                 runCatching { mp.start() }
             }
             runCatching { old.stop() }
@@ -146,7 +154,7 @@ class TakePlayer {
         val mp = player ?: return
         val s = _state.value
         runCatching {
-            if (Build.VERSION.SDK_INT >= 23) mp.playbackParams = mp.playbackParams.setSpeed(s.speed / baked).setPitch(1f)
+            mp.playbackParams = mp.playbackParams.setSpeed(s.speed / baked).setPitch(1f)
             mp.start()
         }.onFailure { _state.value = s.copy(error = "Couldn't start playback.") ; return }
         _state.value = s.copy(playing = true, error = null)
@@ -171,7 +179,7 @@ class TakePlayer {
         val s = speed.coerceIn(0.25f, 2f)
         _state.value = _state.value.copy(speed = s)
         val mp = player ?: return
-        if (_state.value.playing && Build.VERSION.SDK_INT >= 23) runCatching { mp.playbackParams = mp.playbackParams.setSpeed(s / baked).setPitch(1f) }
+        if (_state.value.playing) runCatching { mp.playbackParams = mp.playbackParams.setSpeed(s / baked).setPitch(1f) }
     }
 
     /** Marks the loop start at the current position, then the end on the second call; a third call clears it. */

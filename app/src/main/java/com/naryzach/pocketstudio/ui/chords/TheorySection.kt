@@ -74,6 +74,7 @@ import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import com.naryzach.pocketstudio.audio.RecPhase
+import com.naryzach.pocketstudio.audio.KeySound
 import com.naryzach.pocketstudio.audio.SoundPreview
 import com.naryzach.pocketstudio.music.ChordTheory
 import com.naryzach.pocketstudio.music.Circle
@@ -98,6 +99,12 @@ import kotlin.math.roundToInt
 import kotlin.math.sqrt
 
 /**
+ * The sound the theory cards play with: the one chosen for the piano screen, but a drum kit makes no sense for hearing a chord, a key or a
+ * scale, so then it is a piano (the choice itself is left alone, so the piano screen still opens with the kit).
+ */
+internal fun previewSound(chosen: KeySound): KeySound = if (chosen == KeySound.DRUMS) KeySound.GRAND else chosen
+
+/**
  * Music theory, in four cards that start closed: name the chord being played by listening, an interactive circle of fifths, a progression
  * builder, and a scale reference that shows what to play and listens while you play it.
  */
@@ -106,7 +113,7 @@ fun TheorySection(onShowChord: (String) -> Unit) {
     val container = rememberContainer()
     val settings by container.settings.state.collectAsStateWithLifecycle()
     val key = MusicKey.parse(settings.theoryKey) ?: MusicKey(0, false)
-    val sound = settings.keySound
+    val sound = previewSound(settings.keySound)
     val scope = rememberCoroutineScope()
 
     fun setKey(k: MusicKey) = container.settings.update { it.copy(theoryKey = k.name) }
@@ -337,7 +344,7 @@ private fun ProgressionCard(key: MusicKey, onKey: (MusicKey) -> Unit, onHear: (S
         val real = chords.filter { it != "?" }
         if (real.isEmpty()) return
         playing = true
-        scope.launch { SoundPreview.playEvents(TheoryPlayback.progression(real, bpm), settings.keySound, loop = loop, loopSec = real.size * barSec) }
+        scope.launch { SoundPreview.playEvents(TheoryPlayback.progression(real, bpm), previewSound(settings.keySound), loop = loop, loopSec = real.size * barSec) }
     }
     // changing anything stops what is playing: it was made from the old chords
     LaunchedEffect(chords, bpm, loop, key) { if (playing) stopPlaying() }
@@ -520,7 +527,7 @@ private fun ScalesCard() {
                     Text(
                         nameOf[pc] ?: Spelling.name(pc, false), style = MaterialTheme.typography.titleSmall, fontWeight = FontWeight.Bold,
                         color = if (next) MaterialTheme.colorScheme.onPrimary else MaterialTheme.colorScheme.onSurface,
-                        modifier = Modifier.clickable { scope.launch { SoundPreview.playEvents(TheoryPlayback.run(listOf(60 + Math.floorMod(pc - 60, 12)), 0.9), settings.keySound) } }.padding(horizontal = 12.dp, vertical = 8.dp),
+                        modifier = Modifier.clickable { scope.launch { SoundPreview.playEvents(TheoryPlayback.run(listOf(60 + Math.floorMod(pc - 60, 12)), 0.9), previewSound(settings.keySound)) } }.padding(horizontal = 12.dp, vertical = 8.dp),
                     )
                 }
             }
@@ -533,7 +540,7 @@ private fun ScalesCard() {
         if (p == null) {
             Row(horizontalArrangement = Arrangement.spacedBy(8.dp), verticalAlignment = Alignment.CenterVertically) {
                 Button(onClick = ::beginPractice, enabled = !recording) { Icon(Icons.Filled.Hearing, null, Modifier.size(18.dp)); Spacer(Modifier.size(6.dp)); Text("Practice: listen to me") }
-                OutlinedButton(onClick = { scope.launch { SoundPreview.playEvents(TheoryPlayback.run(Scales.runMidis(rootPc, scale, 60, both)), settings.keySound) } }) {
+                OutlinedButton(onClick = { scope.launch { SoundPreview.playEvents(TheoryPlayback.run(Scales.runMidis(rootPc, scale, 60, both)), previewSound(settings.keySound)) } }) {
                     Icon(Icons.Filled.PlayArrow, null, Modifier.size(18.dp)); Spacer(Modifier.size(4.dp)); Text("Hear it")
                 }
             }
@@ -564,10 +571,10 @@ private fun ScalesCard() {
             FilterChip(selected = !onPiano, onClick = { onPiano = false }, label = { Text("Guitar") })
             FilterChip(selected = onPiano, onClick = { onPiano = true }, label = { Text("Piano") })
         }
-        if (onPiano) PianoDiagram(rootPc, pcs.toSet(), nameOf) { midi -> scope.launch { SoundPreview.playEvents(TheoryPlayback.run(listOf(midi), 0.9), settings.keySound) } }
+        if (onPiano) PianoDiagram(rootPc, pcs.toSet(), nameOf) { midi -> scope.launch { SoundPreview.playEvents(TheoryPlayback.run(listOf(midi), 0.9), previewSound(settings.keySound)) } }
         else {
             Text(tuning.summary + if (tuning.name.isNotBlank()) "  (${tuning.name})" else "", style = MaterialTheme.typography.labelMedium, color = MaterialTheme.colorScheme.onSurfaceVariant)
-            Fretboard(rootPc, scale, tuning.notes, nameOf) { midi -> scope.launch { SoundPreview.playEvents(TheoryPlayback.run(listOf(midi), 0.9), settings.keySound) } }
+            Fretboard(rootPc, scale, tuning.notes, nameOf) { midi -> scope.launch { SoundPreview.playEvents(TheoryPlayback.run(listOf(midi), 0.9), previewSound(settings.keySound)) } }
         }
         Hint("Tap a note to hear it. The root is filled in; the other scale notes are outlined.")
     }

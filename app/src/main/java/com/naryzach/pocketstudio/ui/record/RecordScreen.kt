@@ -32,6 +32,8 @@ import androidx.compose.material.icons.filled.Close
 import androidx.compose.material.icons.filled.Flag
 import androidx.compose.material.icons.filled.Mic
 import androidx.compose.material.icons.filled.Remove
+import androidx.compose.material.icons.filled.Pause
+import androidx.compose.material.icons.filled.PlayArrow
 import androidx.compose.material.icons.filled.Stop
 import androidx.compose.material.icons.filled.Upload
 import androidx.compose.material3.AlertDialog
@@ -189,7 +191,7 @@ fun RecordScreen(
                     else -> formatClockTenths(elapsed)
                 },
                 fontSize = 56.sp, fontWeight = FontWeight.Light,
-                color = if (phase == RecPhase.RECORDING) studio.record else MaterialTheme.colorScheme.onSurface,
+                color = if (phase == RecPhase.RECORDING && !session.paused) studio.record else MaterialTheme.colorScheme.onSurface,
             )
             Text(
                 when (phase) {
@@ -197,6 +199,7 @@ fun RecordScreen(
                     RecPhase.PREPARING -> "Preparing the backing track..."
                     RecPhase.COUNT_IN -> "Count-in..."
                     RecPhase.RECORDING -> when {
+                        session.paused -> "Paused"
                         session.backingCount > 0 -> "Recording over ${session.backingCount} layer${if (session.backingCount == 1) "" else "s"}"
                         session.clickOn -> "Recording with click"
                         else -> "Recording"
@@ -206,7 +209,7 @@ fun RecordScreen(
                 style = MaterialTheme.typography.titleMedium, color = MaterialTheme.colorScheme.onSurfaceVariant,
             )
 
-            LiveWave(recent, height = 76.dp, color = if (phase == RecPhase.RECORDING) studio.record else studio.wave)
+            LiveWave(recent, height = 76.dp, color = if (phase == RecPhase.RECORDING && !session.paused) studio.record else studio.wave)
             LevelMeter(level)
             if (clipped) Notice(
                 "The sound got too loud and distorted. Move back from the microphone or turn the instrument down, then record again.",
@@ -243,10 +246,15 @@ fun RecordScreen(
             )
 
             if (phase == RecPhase.RECORDING) {
-                Row(horizontalArrangement = Arrangement.spacedBy(12.dp)) {
-                    OutlinedButton(onClick = rc::mark) {
+                Row(horizontalArrangement = Arrangement.spacedBy(12.dp), verticalAlignment = Alignment.CenterVertically) {
+                    // a plain recording can be held (the same buttons are in its notification); one over layers or a click cannot, as those keep going
+                    if (session.canPause) OutlinedButton(onClick = { if (session.paused) rc.resume() else rc.pause() }) {
+                        Icon(if (session.paused) Icons.Filled.PlayArrow else Icons.Filled.Pause, null, Modifier.size(18.dp)); Spacer(Modifier.width(6.dp))
+                        Text(if (session.paused) "Resume" else "Pause")
+                    }
+                    OutlinedButton(onClick = rc::mark, enabled = !session.paused) {
                         Icon(Icons.Filled.Flag, null, Modifier.size(18.dp)); Spacer(Modifier.width(6.dp))
-                        Text(if (session.markCount == 0) "Mark this spot" else "Mark (${session.markCount})")
+                        Text(if (session.markCount == 0) "Mark" else "Mark (${session.markCount})")
                     }
                     TextButton(onClick = { confirmLeave = true }) { Text("Discard") }
                 }

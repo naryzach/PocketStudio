@@ -1,5 +1,6 @@
 package com.naryzach.pocketstudio.data.backup
 
+import android.annotation.SuppressLint
 import android.app.NotificationChannel
 import android.app.NotificationManager
 import android.content.Context
@@ -409,6 +410,7 @@ class SyncManager(
 class SyncWorker(context: Context, params: WorkerParameters) : CoroutineWorker(context, params) {
     override suspend fun getForegroundInfo(): ForegroundInfo = foregroundInfo("Backing up your recordings")
 
+    @SuppressLint("InlinedApi")
     private fun foregroundInfo(text: String): ForegroundInfo {
         val manager = applicationContext.getSystemService(Context.NOTIFICATION_SERVICE) as NotificationManager
         manager.createNotificationChannel(NotificationChannel(CHANNEL, "Backup", NotificationManager.IMPORTANCE_LOW))

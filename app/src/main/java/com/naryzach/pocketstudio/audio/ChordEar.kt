@@ -88,7 +88,7 @@ class ChordEar(private val context: Context) {
                     if (best.name == challenger) challengerWins++ else { challenger = best.name; challengerWins = 1 }
                     if (shown == null || challengerWins >= 2) { shown = best.name; challenger = null; challengerWins = 0 }
                 }
-                if (shown == best.name || shown == null) {
+                if (shown == best.name) {
                     _heard.value = HeardChord(best.name, best.root, best.symbol, ((best.score - MIN_SCORE) / (1 - MIN_SCORE)).toFloat().coerceIn(0f, 1f), smooth.copyOf())
                 }
             }

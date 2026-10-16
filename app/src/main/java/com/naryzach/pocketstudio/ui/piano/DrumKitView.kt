@@ -163,9 +163,9 @@ private fun DrawScope.label(measurer: TextMeasurer, text: String, cx: Float, cy:
 
 private fun DrawScope.labelSize(st: Stage) = maxOf(st.s(0.05f), 12.dp.toPx())
 
-/** A soft shadow under a piece, so it sits on the rug. */
-private fun DrawScope.shadow(st: Stage, cx: Float, cy: Float, r: Float) =
-    drawCircle(Color.Black.copy(alpha = 0.14f), r, Offset(cx + st.s(0.008f), cy + st.s(0.016f)))
+/** A soft shadow under a piece, so it sits on the rug; a cymbal is higher up, so its shadow falls further. */
+private fun DrawScope.shadow(st: Stage, cx: Float, cy: Float, r: Float, height: Float = 1f) =
+    drawCircle(Color.Black.copy(alpha = 0.13f + 0.04f * (height - 1f)), r, Offset(cx + st.s(0.008f) * height, cy + st.s(0.016f) * height))
 
 /** A cymbal from above: gold, with rings and a bell in the middle. */
 private fun DrawScope.cymbal(
@@ -176,7 +176,7 @@ private fun DrawScope.cymbal(
     val cy = st.y(y) + offset.y
     val rad = st.s(r)
     withTransform({ scale(1f - 0.05f * glow, 1f - 0.05f * glow, Offset(cx, cy)) }) {
-        shadow(st, cx, cy, rad)
+        shadow(st, cx, cy, rad, height = 2.2f)
         if (glow > 0f) drawCircle(Kit.goldLight.copy(alpha = 0.55f * glow), rad * 1.12f, Offset(cx, cy))
         drawCircle(Kit.goldRim, rad, Offset(cx, cy))
         drawCircle(
@@ -211,13 +211,15 @@ private fun DrawScope.drum(st: Stage, p: KitLayout.Piece, shell: Color, glow: Fl
     withTransform({ scale(squash, squash, Offset(cx, cy)) }) {
         shadow(st, cx, cy, r)
         if (p.look == KitLayout.Look.SNARE) {
-            // the strainer that switches the wires on and off, on the side of the shell
-            drawRoundRect(Kit.metalLight, Offset(cx + r * 0.9f, cy - r * 0.14f), Size(r * 0.2f, r * 0.28f), CornerRadius(r * 0.05f))
+            // the strainer that switches the wires on and off, on the side of the shell (turned to wherever this drum was left)
+            withTransform({ rotate(p.angle, Offset(cx, cy)) }) {
+                drawRoundRect(Kit.metalLight, Offset(cx + r * 0.9f, cy - r * 0.14f), Size(r * 0.2f, r * 0.28f), CornerRadius(r * 0.05f))
+            }
         }
         drawCircle(lerp(shell, Color.Black, 0.25f), r, Offset(cx, cy))
         drawCircle(shell, r * 0.97f, Offset(cx, cy))
         for (i in 0 until 8) {
-            val a = (i * 45 + 22.5f) * PI.toFloat() / 180f
+            val a = (i * 45 + 22.5f + p.angle) * PI.toFloat() / 180f
             drawCircle(Kit.metalLight, r * 0.045f, Offset(cx + cos(a) * r * 0.9f, cy + sin(a) * r * 0.9f))
         }
         drawCircle(if (p.look == KitLayout.Look.SNARE) Kit.metalLight else Kit.metal, r * 0.84f, Offset(cx, cy))
@@ -268,7 +270,7 @@ private fun DrawScope.clapPad(st: Stage, p: KitLayout.Piece, glow: Float, measur
     val cy = st.y(p.y)
     val r = st.s(p.rx)
     val squash = 1f - 0.05f * glow
-    withTransform({ scale(squash, squash, Offset(cx, cy)) }) {
+    withTransform({ rotate(p.angle, Offset(cx, cy)); scale(squash, squash, Offset(cx, cy)) }) {
         drawRoundRect(lerp(Kit.pad, Color.Black, 0.3f), Offset(cx - r, cy - r + st.s(0.014f)), Size(r * 2, r * 2), CornerRadius(r * 0.3f))
         drawRoundRect(lerp(Kit.pad, Color.White, 0.45f * glow), Offset(cx - r, cy - r), Size(r * 2, r * 2), CornerRadius(r * 0.3f))
         drawRoundRect(Color.White.copy(alpha = 0.25f), Offset(cx - r * 0.82f, cy - r * 0.82f), Size(r * 1.64f, r * 1.64f), CornerRadius(r * 0.2f), style = Stroke(st.s(0.004f)))

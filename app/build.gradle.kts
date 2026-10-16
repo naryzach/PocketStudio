@@ -1,3 +1,5 @@
+import java.util.Properties
+
 plugins {
     alias(libs.plugins.android.application)
     alias(libs.plugins.kotlin.android)
@@ -6,18 +8,42 @@ plugins {
     alias(libs.plugins.ksp)
 }
 
+// The upload key for Google Play lives in keystore.properties (next to this project's settings.gradle.kts), which is never committed.
+// See docs/PUBLISHING.md. Without that file the release build still works and is signed with the debug key, for installing on your own phone.
+val keystoreProperties = Properties().apply {
+    val file = rootProject.file("keystore.properties")
+    if (file.isFile) file.inputStream().use { load(it) }
+}
+val hasUploadKey = keystoreProperties.getProperty("storeFile") != null
+
+// A phone that has the app from earlier sideloaded builds cannot be updated by one signed with the upload key (Android refuses a different
+// signature, and uninstalling first would delete the recordings). For your own phone, build with -PdebugSigned: same release build, debug key.
+val signWithDebugKey = providers.gradleProperty("debugSigned").isPresent
+
 android {
     namespace = "com.naryzach.pocketstudio"
-    compileSdk = 35
+    compileSdk = 36
 
     defaultConfig {
         applicationId = "com.naryzach.pocketstudio"
         minSdk = 26
-        targetSdk = 35
+        targetSdk = 36
+        // versionCode must go up by at least one for every upload to Google Play; versionName is what people see
         versionCode = 1
         versionName = "0.1.0"
 
         testInstrumentationRunner = "androidx.test.runner.AndroidJUnitRunner"
+    }
+
+    signingConfigs {
+        if (hasUploadKey) {
+            create("release") {
+                storeFile = rootProject.file(keystoreProperties.getProperty("storeFile"))
+                storePassword = keystoreProperties.getProperty("storePassword")
+                keyAlias = keystoreProperties.getProperty("keyAlias")
+                keyPassword = keystoreProperties.getProperty("keyPassword")
+            }
+        }
     }
 
     buildTypes {
@@ -28,9 +54,13 @@ android {
             resValue("string", "app_name", "Pocket Studio (debug)")
         }
         release {
-            // Sideload build: not debuggable (much faster Compose), signed with the local debug key.
-            signingConfig = signingConfigs.getByName("debug")
-            isMinifyEnabled = false
+            // Not debuggable (much faster Compose). Signed with the upload key when keystore.properties exists (and -PdebugSigned is not given),
+            // else with the debug key.
+            signingConfig = signingConfigs.getByName(if (hasUploadKey && !signWithDebugKey) "release" else "debug")
+            // R8 shrinks and obfuscates the code, and drops unused resources: a smaller download. The mapping file it writes
+            // (app/build/outputs/mapping/release/mapping.txt) is what turns a crash report from Play back into readable names.
+            isMinifyEnabled = true
+            isShrinkResources = true
             resValue("string", "app_name", "Pocket Studio")
             proguardFiles(
                 getDefaultProguardFile("proguard-android-optimize.txt"),
@@ -89,4 +119,5 @@ dependencies {
     testImplementation(libs.junit)
     testImplementation(libs.kotlinx.coroutines.test)
     testImplementation(libs.okhttp.mockwebserver)
+    testImplementation(libs.okhttp.tls)
 }
