@@ -12,7 +12,7 @@ import androidx.sqlite.db.SupportSQLiteDatabase
         IdeaEntity::class, TakeEntity::class, MarkerEntity::class, IdeaTagEntity::class, CustomChordEntity::class,
         SongTrackEntity::class, SongClipEntity::class,
     ],
-    version = 5,
+    version = 6,
     exportSchema = true,
 )
 abstract class AppDatabase : RoomDatabase() {
@@ -86,9 +86,17 @@ abstract class AppDatabase : RoomDatabase() {
             }
         }
 
+        /** v6: the notes played on the piano or drum kit, kept with the take they made, and the sound they were played in. */
+        val MIGRATION_5_6 = object : Migration(5, 6) {
+            override fun migrate(db: SupportSQLiteDatabase) {
+                db.execSQL("ALTER TABLE takes ADD COLUMN notesJson TEXT NOT NULL DEFAULT ''")
+                db.execSQL("ALTER TABLE takes ADD COLUMN noteSound TEXT NOT NULL DEFAULT ''")
+            }
+        }
+
         fun build(context: Context): AppDatabase =
             Room.databaseBuilder(context.applicationContext, AppDatabase::class.java, "pocketstudio.db")
-                .addMigrations(MIGRATION_1_2, MIGRATION_2_3, MIGRATION_3_4, MIGRATION_4_5)
+                .addMigrations(MIGRATION_1_2, MIGRATION_2_3, MIGRATION_3_4, MIGRATION_4_5, MIGRATION_5_6)
                 .build()
     }
 }

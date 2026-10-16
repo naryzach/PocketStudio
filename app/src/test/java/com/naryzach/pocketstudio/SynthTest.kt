@@ -115,7 +115,7 @@ class SynthTest {
 
     @Test
     fun everySoundIsAtThePitchAsked() {
-        for (sound in KeySound.entries) for (midi in listOf(40, 48, 60, 69, 81)) {
+        for (sound in KeySound.entries.filter { it != KeySound.DRUMS }) for (midi in listOf(40, 48, 60, 69, 81)) {
             val out = Synth.render(listOf(NoteEvent(0.0, 1.2, midi, 0.8f)), rate, sound = sound)
             val hz = pitchOf(out, from = 6000)
             assertEquals("${sound.name} midi $midi", midiFrequency(midi), hz, midiFrequency(midi) * 0.02)
@@ -124,7 +124,7 @@ class SynthTest {
 
     @Test
     fun theSoundsAreAboutAsLoudAsEachOther() {
-        val levels = KeySound.entries.associateWith { sound ->
+        val levels = KeySound.entries.filter { it != KeySound.DRUMS }.associateWith { sound ->
             rms(Synth.render(listOf(NoteEvent(0.0, 1.5, 60, 0.8f)), rate, sound = sound), 2000, 30000)
         }
         println(levels.entries.joinToString { "${it.key}=${"%.3f".format(it.value)}" })
@@ -145,7 +145,7 @@ class SynthTest {
 
     @Test
     fun everySoundGoesQuietOnceTheKeyIsLetGo() {
-        for (sound in KeySound.entries) {
+        for (sound in KeySound.entries.filter { it != KeySound.DRUMS }) {
             val v = sound.voice(64, 0.8f, rate)
             repeat(rate / 4) { v.next() }
             v.release()
@@ -177,6 +177,57 @@ class SynthTest {
         // tab is a guitar whatever the keys are set to
         val tab = NotationPlayback.tab(tabWith(Triple(5, 0, "0")), 100)
         assertTrue(Synth.render(tab, rate, sound = KeySound.GRAND).contentEquals(Synth.render(tab, rate, sound = KeySound.ORGAN)))
+    }
+
+    // ---- the drum kit -----------------------------------------------------------------------------------
+
+    private fun hit(midi: Int, velocity: Float = 0.8f): FloatArray {
+        val v = com.naryzach.pocketstudio.audio.KeySound.DRUMS.voice(midi, velocity, rate)
+        val out = ArrayList<Float>()
+        var guard = 0
+        while (!v.done && guard++ < rate * 3) out.add(v.next())
+        return out.toFloatArray()
+    }
+
+    @Test
+    fun everyPadMakesASoundThatEndsAndStaysInRange() {
+        val bad = ArrayList<String>()
+        for (pad in com.naryzach.pocketstudio.audio.DrumKit.PADS) {
+            val samples = hit(pad.midi)
+            val peak = samples.maxOf { abs(it) }
+            println("${pad.label}: peak %.2f, %d ms".format(peak, samples.size * 1000 / rate))
+            if (samples.size <= rate / 20 || peak !in 0.2f..0.9f || !samples.all { it.isFinite() }) bad.add("${pad.label} peak $peak")
+        }
+        assertTrue(bad.toString(), bad.isEmpty())
+    }
+
+    @Test
+    fun theKickIsLowTheHatIsHighAndTheHatIsShorterThanTheCrash() {
+        fun crossings(a: FloatArray, from: Int, to: Int): Int { var c = 0; for (i in from + 1 until minOf(to, a.size)) if ((a[i - 1] < 0) != (a[i] < 0)) c++; return c }
+        val kick = hit(36)
+        val hat = hit(42)
+        assertTrue("kick ${crossings(kick, 0, 4800)} vs hat ${crossings(hat, 0, 4800)}", crossings(kick, 0, 4800) * 8 < crossings(hat, 0, 4800))
+        assertTrue(hit(42).size < hit(46).size && hit(46).size < hit(49).size)
+        // a harder hit is louder
+        assertTrue(hit(38, 1f).maxOf { abs(it) } > 1.3f * hit(38, 0.2f).maxOf { abs(it) })
+    }
+
+    @Test
+    fun aDrumRingsOutWhateverTheKeyDoes() {
+        val v = com.naryzach.pocketstudio.audio.KeySound.DRUMS.voice(49, 0.8f, rate)
+        repeat(100) { v.next() }
+        v.release()
+        assertTrue(!v.done)
+        var peakAfter = 0f
+        repeat(2000) { peakAfter = maxOf(peakAfter, abs(v.next())) }
+        assertTrue("still sounding: $peakAfter", peakAfter > 0.02f)
+    }
+
+    @Test
+    fun theKitIsPartOfTheSoundsOnOffer() {
+        assertEquals("Drums", KeySound.DRUMS.group)
+        assertEquals(10, com.naryzach.pocketstudio.audio.DrumKit.PADS.size)
+        assertEquals(10, com.naryzach.pocketstudio.audio.DrumKit.PADS.map { it.midi }.toSet().size)
     }
 
     // ---- written music to notes -------------------------------------------------------------------------

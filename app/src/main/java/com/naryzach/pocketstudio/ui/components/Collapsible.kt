@@ -1,7 +1,13 @@
 package com.naryzach.pocketstudio.ui.components
 
 import androidx.compose.animation.AnimatedVisibility
-import androidx.compose.animation.animateContentSize
+import androidx.compose.animation.core.FastOutSlowInEasing
+import androidx.compose.animation.core.animateFloatAsState
+import androidx.compose.animation.core.tween
+import androidx.compose.animation.expandVertically
+import androidx.compose.animation.fadeIn
+import androidx.compose.animation.fadeOut
+import androidx.compose.animation.shrinkVertically
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Column
@@ -10,7 +16,6 @@ import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.Icons
-import androidx.compose.material.icons.filled.ExpandLess
 import androidx.compose.material.icons.filled.ExpandMore
 import androidx.compose.material3.Icon
 import androidx.compose.material3.MaterialTheme
@@ -23,8 +28,16 @@ import androidx.compose.runtime.setValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.draw.rotate
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
+
+/** How long a section takes to open and to close: one timed curve for the whole move, so whatever sits below it follows exactly. */
+private const val OPEN_MS = 240
+private const val CLOSE_MS = 200
+
+private val Open = expandVertically(tween(OPEN_MS, easing = FastOutSlowInEasing), expandFrom = Alignment.Top) + fadeIn(tween(OPEN_MS - 60, delayMillis = 60))
+private val Close = shrinkVertically(tween(CLOSE_MS, easing = FastOutSlowInEasing), shrinkTowards = Alignment.Top) + fadeOut(tween(CLOSE_MS / 2))
 
 /**
  * A section that starts closed: one line with a title and, when closed, a short [summary] of what is inside ("96 BPM · Am"),
@@ -40,7 +53,9 @@ fun Collapsible(
     content: @Composable () -> Unit,
 ) {
     var expanded by rememberSaveable(stateKey) { mutableStateOf(initiallyExpanded) }
-    Surface(modifier.fillMaxWidth().animateContentSize(), shape = RoundedCornerShape(14.dp), color = MaterialTheme.colorScheme.surfaceContainerLow) {
+    val turn by animateFloatAsState(if (expanded) 180f else 0f, tween(if (expanded) OPEN_MS else CLOSE_MS, easing = FastOutSlowInEasing), label = "arrow")
+    // the size is animated once, by the AnimatedVisibility below; a second animation on the card itself ran behind it and left the sections beneath hanging
+    Surface(modifier.fillMaxWidth(), shape = RoundedCornerShape(14.dp), color = MaterialTheme.colorScheme.surfaceContainerLow) {
         Column {
             Row(
                 Modifier.fillMaxWidth().clickable { expanded = !expanded }.padding(horizontal = 14.dp, vertical = 12.dp),
@@ -53,9 +68,9 @@ fun Collapsible(
                         maxLines = 1, overflow = TextOverflow.Ellipsis, modifier = Modifier.weight(1f),
                     )
                 } else Text("", Modifier.weight(1f))
-                Icon(if (expanded) Icons.Filled.ExpandLess else Icons.Filled.ExpandMore, if (expanded) "Close $title" else "Open $title", tint = MaterialTheme.colorScheme.onSurfaceVariant)
+                Icon(Icons.Filled.ExpandMore, if (expanded) "Close $title" else "Open $title", Modifier.rotate(turn), tint = MaterialTheme.colorScheme.onSurfaceVariant)
             }
-            AnimatedVisibility(expanded) {
+            AnimatedVisibility(expanded, enter = Open, exit = Close) {
                 Column(Modifier.fillMaxWidth().padding(start = 14.dp, end = 14.dp, bottom = 14.dp), verticalArrangement = Arrangement.spacedBy(10.dp)) { content() }
             }
         }

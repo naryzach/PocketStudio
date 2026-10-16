@@ -184,6 +184,8 @@ fun RecordScreen(
             Text(
                 text = when (phase) {
                     RecPhase.COUNT_IN -> "${session.countInBeat.coerceAtLeast(1)}"
+                    // nothing is being recorded yet: never show the length of the previous take
+                    RecPhase.IDLE, RecPhase.PREPARING -> formatClockTenths(0)
                     else -> formatClockTenths(elapsed)
                 },
                 fontSize = 56.sp, fontWeight = FontWeight.Light,

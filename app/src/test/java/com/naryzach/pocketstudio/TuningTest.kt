@@ -101,4 +101,19 @@ class TuningTest {
         assertEquals("D A D F# A D", found.summary)
         assertEquals("Standard", Tunings.find("gone", listOf(mine)).name)
     }
+
+    @Test
+    fun aStringIsTunedOnlyOnceItHasHeldInTune() {
+        val streak = com.naryzach.pocketstudio.music.TuneStreak(needed = 4)
+        // passing through the right pitch on the way up does not count
+        assertEquals(false, streak.hear(2, true)); assertEquals(false, streak.hear(2, true))
+        assertEquals(false, streak.hear(2, false))
+        // holding it does
+        assertEquals(false, streak.hear(2, true)); assertEquals(false, streak.hear(2, true)); assertEquals(false, streak.hear(2, true))
+        assertEquals(true, streak.hear(2, true))
+        // another string starts counting from the beginning, and silence resets it
+        assertEquals(false, streak.hear(3, true))
+        assertEquals(false, streak.hear(null, false))
+        assertEquals(false, streak.hear(3, true))
+    }
 }

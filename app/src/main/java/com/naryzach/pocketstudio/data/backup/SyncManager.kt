@@ -294,7 +294,7 @@ class SyncManager(
                             TakeEntity(
                                 t.id, i.id, t.fileName, t.label, t.note, t.durationMs, t.sizeBytes, t.sampleRate, t.channels, t.peaks, t.clipped, t.createdAt,
                                 volume = t.volume, pan = t.pan, inMix = t.inMix, offsetMs = t.offsetMs,
-                                bass = t.bass, treble = t.treble, reverb = t.reverb,
+                                bass = t.bass, treble = t.treble, reverb = t.reverb, notesJson = t.notes, noteSound = t.noteSound,
                             )
                         )
                         t.markers.forEach { db.markers().insert(MarkerEntity(it.id, t.id, it.positionMs, it.label)) }

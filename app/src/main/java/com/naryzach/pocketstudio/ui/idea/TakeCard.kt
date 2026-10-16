@@ -18,6 +18,7 @@ import androidx.compose.foundation.lazy.items
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.filled.Close
+import androidx.compose.material.icons.filled.Edit
 import androidx.compose.material.icons.filled.Flag
 import androidx.compose.material.icons.filled.MoreVert
 import androidx.compose.material.icons.filled.Pause
@@ -83,6 +84,8 @@ fun TakeCard(
     onRenameMarker: (MarkerEntity, String) -> Unit = { _, _ -> },
     onMix: (Float, Float, Boolean, Int) -> Unit = { _, _, _, _ -> },
     onFx: (bass: Int, treble: Int, reverb: Int) -> Unit = { _, _, _ -> },
+    /** Opens the notes of a take that was played on the piano or drum kit for editing; null for a take from the microphone. */
+    onEditNotes: (() -> Unit)? = null,
     /** The speed playback is set to (shared by everything that plays) and what changes it, for the options under the equalizer button. */
     speed: Float = 1f,
     onSpeed: (Float) -> Unit = {},
@@ -156,6 +159,10 @@ fun TakeCard(
                     TextButton(onClick = { markerDialog = true }, contentPadding = PaddingValues(horizontal = 8.dp)) {
                         Icon(Icons.Filled.Flag, null, Modifier.width(18.dp)); Spacer(Modifier.width(4.dp)); Text("Marker")
                     }
+                }
+                // a take played on the piano or drum kit keeps its notes: the pencil opens them to edit, speed up, move in pitch and play again
+                if (full && onEditNotes != null) {
+                    IconButton(onClick = onEditNotes) { Icon(Icons.Filled.Edit, "Edit the notes") }
                 }
             }
             if (full && markers.isNotEmpty()) {

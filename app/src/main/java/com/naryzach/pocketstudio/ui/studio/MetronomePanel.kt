@@ -72,10 +72,10 @@ fun MetronomePanel() {
     fun setBpm(v: Int) = container.settings.update { it.copy(bpm = v.coerceIn(30, 300)) }
 
     // a change of tempo or bar length while the click is going takes effect straight away; the sound is started off the main thread
-    LaunchedEffect(bpm, perBar) {
+    LaunchedEffect(bpm, perBar, settings.clickSyncMs) {
         if (container.click.running.value) {
             delay(120)
-            withContext(Dispatchers.Default) { container.click.start(bpm, perBar) }
+            withContext(Dispatchers.Default) { container.click.start(bpm, perBar, settings.clickSyncMs) }
         }
     }
     // a recording needs the speaker and microphone to itself, and leaving the tab ends the click
@@ -90,7 +90,7 @@ fun MetronomePanel() {
             FilledIconButton(
                 onClick = {
                     if (running) scope.launch(Dispatchers.Default) { container.click.stop() }
-                    else if (session.phase == RecPhase.IDLE) scope.launch(Dispatchers.Default) { container.click.start(bpm, perBar) }
+                    else if (session.phase == RecPhase.IDLE) scope.launch(Dispatchers.Default) { container.click.start(bpm, perBar, settings.clickSyncMs) }
                 },
             ) { Icon(if (running) Icons.Filled.Stop else Icons.Filled.PlayArrow, if (running) "Stop the click" else "Start the click") }
         }
@@ -108,6 +108,16 @@ fun MetronomePanel() {
         Row(horizontalArrangement = Arrangement.spacedBy(6.dp), verticalAlignment = Alignment.CenterVertically) {
             Text("Beats", style = MaterialTheme.typography.labelLarge)
             listOf(2, 3, 4, 5, 6, 7).forEach { n -> FilterChip(selected = perBar == n, onClick = { perBar = n }, label = { Text("$n") }) }
+        }
+        // if the circles run ahead of the sound (wireless headphones delay it), nudge them later
+        Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(2.dp)) {
+            Text("Lights", style = MaterialTheme.typography.labelMedium, color = MaterialTheme.colorScheme.onSurfaceVariant)
+            IconButton(onClick = { container.settings.update { it.copy(clickSyncMs = (it.clickSyncMs - 20).coerceIn(-200, 500)) } }) { Icon(Icons.Filled.Remove, "Show the lights earlier") }
+            Text(
+                if (settings.clickSyncMs == 0) "in sync" else "${if (settings.clickSyncMs > 0) "+" else ""}${settings.clickSyncMs} ms",
+                style = MaterialTheme.typography.labelMedium, textAlign = TextAlign.Center, modifier = Modifier.width(64.dp),
+            )
+            IconButton(onClick = { container.settings.update { it.copy(clickSyncMs = (it.clickSyncMs + 20).coerceIn(-200, 500)) } }) { Icon(Icons.Filled.Add, "Show the lights later") }
         }
         OutlinedButton(
             onClick = {

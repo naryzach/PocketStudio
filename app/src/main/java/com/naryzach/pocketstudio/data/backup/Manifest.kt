@@ -86,6 +86,9 @@ data class TakeDto(
     val bass: Int = 0,
     val treble: Int = 0,
     val reverb: Int = 0,
+    // the notes a piano or drum take was played with, added with database version 6
+    val notes: String = "",
+    val noteSound: String = "",
 )
 
 @Serializable
@@ -129,7 +132,7 @@ object ManifestCodec {
                             sizeBytes = t.sizeBytes, sampleRate = t.sampleRate, channels = t.channels, peaks = t.peaks,
                             clipped = t.clipped, createdAt = t.createdAt,
                             volume = t.volume, pan = t.pan, inMix = t.inMix, offsetMs = t.offsetMs,
-                            bass = t.bass, treble = t.treble, reverb = t.reverb,
+                            bass = t.bass, treble = t.treble, reverb = t.reverb, notes = t.notesJson, noteSound = t.noteSound,
                             markers = markersByTake[t.id].orEmpty().sortedBy { it.positionMs }.map { MarkerDto(it.id, it.positionMs, it.label) },
                         )
                     },

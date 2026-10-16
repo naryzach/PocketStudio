@@ -101,7 +101,7 @@ class RecordingController(
                 ideaId = ideaId, countInTotal = countIn, clickOn = click, backingCount = backingCount,
             )
             metronome.start(
-                bpm = s.bpm, countInBeats = countIn, keepClicking = click,
+                bpm = s.bpm, countInBeats = countIn, keepClicking = click, lightDelayMs = s.clickSyncMs,
                 onBeat = { beat, inCountIn -> if (inCountIn && myToken == token) _session.update { it.copy(countInBeat = beat + 1) } },
                 onCountInDone = { if (myToken == token) beginCapture(ideaId, click, backingCount) },
             )
@@ -180,10 +180,11 @@ class RecordingController(
             capture.cancel()
             RecordingService.stop(context)
             files.file("$takeId.wav").delete()
+            capture.resetReadout()
             _session.value = RecSession()
         }
     }
 
-    fun consumeSaved() { _session.update { it.copy(saved = null) } }
-    fun consumeError() { _session.update { it.copy(error = null) } }
+    fun consumeSaved() { capture.resetReadout(); _session.update { it.copy(saved = null) } }
+    fun consumeError() { capture.resetReadout(); _session.update { it.copy(error = null) } }
 }

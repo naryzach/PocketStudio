@@ -239,6 +239,25 @@ class StudioRepository(
         SavedRecording(ideaId, takeId)
     }
 
+    /** Keeps the notes that made a piano or drum take with it. */
+    suspend fun setTakeNotes(takeId: String, notesJson: String, sound: String) { takes.setNotes(takeId, notesJson, sound); touchOwner(takeId) }
+
+    /**
+     * Puts a re-made recording in the place of a take's audio (the notes were edited, sped up or moved up in pitch and the piano played them
+     * again): the take keeps its name, notes, place in the mix and markers, and gets the new sound, length and waveform.
+     */
+    suspend fun replaceTakeAudio(takeId: String, wav: File, notesJson: String, sound: String): Boolean = withContext(Dispatchers.IO) {
+        val take = takes.get(takeId) ?: return@withContext false
+        val info = Wav.info(wav) ?: return@withContext false
+        val dest = files.file("$takeId.wav")
+        wav.copyTo(dest, overwrite = true)
+        if (take.fileName != dest.name) files.file(take.fileName).delete()
+        takes.replaceAudio(takeId, dest.name, info.durationMs, dest.length(), Peaks.encode(Wav.peaks(dest)), notesJson, sound)
+        ideas.touch(take.ideaId, now())
+        onChanged()
+        true
+    }
+
     suspend fun takesNow(ideaId: String): List<TakeEntity> = takes.listFor(ideaId).sortedBy { it.createdAt }
 
     suspend fun renameTake(id: String, label: String) { takes.setLabel(id, label.trim().ifEmpty { "Take" }); touchOwner(id) }

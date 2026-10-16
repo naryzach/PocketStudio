@@ -4,6 +4,9 @@ import android.media.AudioAttributes
 import android.media.AudioFormat
 import android.media.AudioTrack
 import android.os.Process
+import com.naryzach.pocketstudio.music.KeyMark
+import com.naryzach.pocketstudio.music.MidiNote
+import com.naryzach.pocketstudio.music.MidiTools
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.asStateFlow
@@ -37,6 +40,14 @@ class LiveSynth {
     // recording of what is played (under [lock])
     private var writer: WavWriter? = null
     private var recordFile: File? = null
+
+    // the notes played while recording, stamped with how far into the recording they were (under [lock])
+    private val marks = ArrayList<KeyMark>()
+    private var framesRecorded = 0L
+
+    /** The notes of the recording that was last ended: the piano's own record of what was played, which can be edited and played again. */
+    @Volatile var lastNotes: List<MidiNote> = emptyList()
+        private set
 
     private val _recording = MutableStateFlow(false)
     private val _backingPlaying = MutableStateFlow(false)
@@ -125,6 +136,9 @@ class LiveSynth {
         val w = runCatching { WavWriter(file, RATE, 1) }.getOrNull() ?: return false
         writer = w
         recordFile = file
+        marks.clear()
+        framesRecorded = 0
+        lastNotes = emptyList()
         _recordedMs.value = 0
         backing?.let { backingFrame = 0; backingActive = true; _backingPlaying.value = true }
         _recording.value = true
@@ -136,6 +150,8 @@ class LiveSynth {
         val w = writer ?: return null
         writer = null
         runCatching { w.close() }
+        lastNotes = MidiTools.fromKeyMarks(marks, framesRecorded, RATE)
+        marks.clear()
         backingActive = false
         _backingPlaying.value = false
         _recording.value = false
@@ -170,6 +186,7 @@ class LiveSynth {
                 // keys pressed and let go since the last chunk
                 while (true) {
                     val e = queue.poll() ?: break
+                    synchronized(lock) { if (writer != null) marks.add(KeyMark(e.on, e.midi, e.velocity, framesRecorded)) }
                     if (e.on) {
                         byKey.remove(e.midi)?.release()
                         if (voices.size >= MAX_VOICES) voices.removeAt(0).release()
@@ -204,6 +221,7 @@ class LiveSynth {
                     if (b != null && report) _backingMs.value = backingFrame * 1000 / RATE
                     writer?.let { w ->
                         w.write(mono, CHUNK)
+                        framesRecorded += CHUNK
                         if (report) _recordedMs.value = w.bytesWritten / 2 * 1000 / RATE
                     }
                 }

@@ -70,6 +70,7 @@ fun ChordsScreen() {
     val voicings = remember(name, custom) { book.voicings(name) }
     val notes = remember(name) { ChordTheory.notes(name) }
     var designing by remember { mutableStateOf<DesignTarget?>(null) }
+    val scroll = rememberScrollState()
     var looking by remember { mutableStateOf<Voicing?>(null) }
 
     Scaffold(
@@ -81,7 +82,7 @@ fun ChordsScreen() {
         },
     ) { padding ->
         Column(
-            Modifier.padding(padding).fillMaxSize().verticalScroll(rememberScrollState()).padding(vertical = 6.dp),
+            Modifier.padding(padding).fillMaxSize().verticalScroll(scroll).padding(vertical = 6.dp),
             verticalArrangement = Arrangement.spacedBy(10.dp),
         ) {
             LazyRow(contentPadding = androidx.compose.foundation.layout.PaddingValues(horizontal = 16.dp), horizontalArrangement = Arrangement.spacedBy(6.dp)) {
@@ -122,6 +123,14 @@ fun ChordsScreen() {
                     }
                 }
             }
+            // listening, the circle of fifths, a progression builder and scales
+            TheorySection(onShowChord = { chord ->
+                com.naryzach.pocketstudio.music.Chords.parseChord(chord)?.let { p ->
+                    root = ChordTheory.ROOTS[p.root]
+                    quality = com.naryzach.pocketstudio.music.ChordShapes.canonicalQuality(p.quality)
+                    scope.launch { scroll.animateScrollTo(0) }
+                }
+            })
         }
     }
 

@@ -14,10 +14,10 @@ class PracticeClick {
     val beat: StateFlow<Int> = _beat.asStateFlow()
     val running: StateFlow<Boolean> = _running.asStateFlow()
 
-    fun start(bpm: Int, beatsPerBar: Int) {
+    fun start(bpm: Int, beatsPerBar: Int, lightDelayMs: Int = 0) {
         val perBar = beatsPerBar.coerceIn(1, 12)
         _running.value = true
-        metronome.start(bpm, 0, keepClicking = true, beatsPerBar = perBar, onBeat = { n, _ -> _beat.value = n % perBar }) { }
+        metronome.start(bpm, 0, keepClicking = true, beatsPerBar = perBar, onBeat = { n, _ -> _beat.value = n % perBar }, lightDelayMs = lightDelayMs) { }
     }
 
     fun stop() {

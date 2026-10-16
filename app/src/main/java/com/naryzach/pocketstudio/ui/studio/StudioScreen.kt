@@ -78,7 +78,7 @@ import com.naryzach.pocketstudio.ui.theme.studio
  * and sending the result out. The record screen stays just for capturing; none of this is repeated there.
  */
 @Composable
-fun StudioScreen(onRecordLayer: (String) -> Unit, onOpenSession: (String) -> Unit, onOpenPiano: (String) -> Unit) {
+fun StudioScreen(onRecordLayer: (String) -> Unit, onOpenSession: (String) -> Unit, onOpenPiano: (String) -> Unit, onEditNotes: (String) -> Unit = {}) {
     val container = rememberContainer()
     val rowsFlow = remember { container.repo.rows("", false) }
     val rows by rowsFlow.collectAsStateWithLifecycle(initialValue = null)
@@ -134,7 +134,7 @@ fun StudioScreen(onRecordLayer: (String) -> Unit, onOpenSession: (String) -> Uni
                 )
             } else {
                 SessionPicker(current.title, picking, onOpen = { picking = true }, onDismiss = { picking = false }, list = list.map { Triple(it.id, it.title, it.takeCount) }) { container.studioIdea.value = it }
-                SessionPanel(current.id, snackbar, onRecordLayer, onOpenSession, onOpenPiano)
+                SessionPanel(current.id, snackbar, onRecordLayer, onOpenSession, onOpenPiano, onEditNotes)
             }
             Collapsible("Metronome", summary = "Practice to a click", stateKey = "studio-metronome") { MetronomePanel() }
         }
@@ -170,7 +170,7 @@ private fun SessionPicker(
 }
 
 @Composable
-private fun SessionPanel(ideaId: String, snackbar: SnackbarHostState, onRecordLayer: (String) -> Unit, onOpenSession: (String) -> Unit, onOpenPiano: (String) -> Unit) {
+private fun SessionPanel(ideaId: String, snackbar: SnackbarHostState, onRecordLayer: (String) -> Unit, onOpenSession: (String) -> Unit, onOpenPiano: (String) -> Unit, onEditNotes: (String) -> Unit) {
     val vm = containerViewModel<IdeaViewModel>(key = "studio-$ideaId") { IdeaViewModel(it, ideaId) }
     val idea by vm.idea.collectAsStateWithLifecycle()
     val takes by vm.takes.collectAsStateWithLifecycle()
@@ -242,6 +242,7 @@ private fun SessionPanel(ideaId: String, snackbar: SnackbarHostState, onRecordLa
             onAddMarker = { vm.addMarker(take, it) }, onDeleteMarker = vm::deleteMarker, onRenameMarker = vm::renameMarker,
             onMix = { v, p, m, o -> vm.setTakeMix(take, v, p, m, o) },
             onFx = { b, t, r -> vm.setTakeFx(take, b, t, r) },
+            onEditNotes = if (take.notesJson.isNotBlank()) ({ onEditNotes(take.id) }) else null,
             speed = player.speed, onSpeed = vm::setSpeed, onLoopPoint = vm::markLoopPoint, onToggleLoop = vm::toggleLoop, onClearLoop = vm::clearLoop,
             onTrim = { s, e, fi, fo -> vm.trimTake(take, s, e, fi, fo) },
             onNeedLoop = { vm.tell("Mark a loop first: play the take, then use Mix options > Loop to set where it starts and ends. Then trim to it.") },

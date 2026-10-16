@@ -61,17 +61,26 @@ data class AppSettings(
     val countInBeats: Int = 4,
     /** Keep clicking while recording (only when headphones are in, so the click doesn't bleed into the take). */
     val clickWhileRecording: Boolean = true,
+    /** How much later than the click's sound its lights are shown, in ms (negative = earlier). Wireless headphones delay the sound. */
+    val clickSyncMs: Int = 0,
     /** How fast the lyrics or tab scroll by themselves while recording: 0 = off, 1..10. */
     val scrollSpeed: Int = 3,
     /** Round trip from speaker to microphone, in ms: how far an overdub lags the backing it was played to. See LatencyTest. */
     val latencyMs: Int = 0,
     /** The tuner's chosen tuning (a preset's id or one of [customTunings]). */
     val tuningId: String = "guitar-standard",
+    /** The last tuning with strings, so "Any note" can be switched off again. */
+    val lastStringTuningId: String = "guitar-standard",
+    /** The tuner marks a string green once it has been in tune, so progress through a tuning shows. Starts again whenever the tuner is left or the tuning changes. */
+    val tunerMarkTuned: Boolean = true,
     /** What the on-screen keys, and sheet music played back, sound like. */
     val keySound: com.naryzach.pocketstudio.audio.KeySound = com.naryzach.pocketstudio.audio.KeySound.GRAND,
     /** Light up the keys of the notes the sheet music or tab is playing. */
     val showNotesOnKeys: Boolean = true,
     val customTunings: List<com.naryzach.pocketstudio.music.CustomTuning> = emptyList(),
+    /** The key the theory section works in ("C", "Am", "Bb" ...) and the progression being built, as Roman numerals in that key. */
+    val theoryKey: String = "C",
+    val progression: List<String> = listOf("I", "V", "vi", "IV"),
     val autoBackup: AutoBackup = AutoBackup.OFF,
     val wifiOnly: Boolean = true,
     val folder: FolderTarget = FolderTarget(),

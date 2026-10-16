@@ -173,6 +173,16 @@ fun SettingsScreen(onBack: () -> Unit, onOpenBackup: () -> Unit, onOpenTrash: ()
                 )
             }
 
+            Section("Tuner") {
+                Row(Modifier.fillMaxWidth().clickable { container.settings.update { it.copy(tunerMarkTuned = !it.tunerMarkTuned) } }, verticalAlignment = Alignment.CenterVertically) {
+                    Column(Modifier.weight(1f)) {
+                        Text("Mark tuned strings", style = MaterialTheme.typography.titleSmall)
+                        Hint("A string turns green once it has held in tune, so you can see how far through a tuning you are. It starts again when you leave the tuner or change the tuning.")
+                    }
+                    Switch(checked = settings.tunerMarkTuned, onCheckedChange = { v -> container.settings.update { it.copy(tunerMarkTuned = v) } })
+                }
+            }
+
             Section("Backup & trash") {
                 LinkRow(
                     Icons.Filled.CloudUpload, "Backup & restore",

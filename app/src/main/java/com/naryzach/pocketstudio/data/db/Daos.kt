@@ -120,6 +120,12 @@ interface TakeDao {
     @Query("UPDATE takes SET volume = :volume, pan = :pan, inMix = :inMix, offsetMs = :offsetMs WHERE id = :id")
     suspend fun setMix(id: String, volume: Float, pan: Float, inMix: Boolean, offsetMs: Int)
 
+    @Query("UPDATE takes SET notesJson = :json, noteSound = :sound WHERE id = :id")
+    suspend fun setNotes(id: String, json: String, sound: String)
+
+    @Query("UPDATE takes SET fileName = :fileName, durationMs = :durationMs, sizeBytes = :sizeBytes, peaks = :peaks, notesJson = :json, noteSound = :sound WHERE id = :id")
+    suspend fun replaceAudio(id: String, fileName: String, durationMs: Long, sizeBytes: Long, peaks: String, json: String, sound: String)
+
     @Query("UPDATE takes SET bass = :bass, treble = :treble, reverb = :reverb WHERE id = :id")
     suspend fun setFx(id: String, bass: Int, treble: Int, reverb: Int)
 

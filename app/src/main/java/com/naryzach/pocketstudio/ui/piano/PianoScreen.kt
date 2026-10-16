@@ -21,6 +21,7 @@ import androidx.compose.foundation.layout.fillMaxHeight
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
+import androidx.compose.foundation.layout.heightIn
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.safeDrawing
 import androidx.compose.foundation.layout.size
@@ -76,6 +77,7 @@ import androidx.compose.ui.geometry.Size
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.Path
 import androidx.compose.ui.input.pointer.PointerId
+import kotlin.math.abs
 import androidx.compose.ui.input.pointer.pointerInput
 import androidx.compose.ui.layout.boundsInWindow
 import androidx.compose.ui.layout.onGloballyPositioned
@@ -164,12 +166,14 @@ fun PianoScreen(ideaId: String, onBack: () -> Unit) {
     var lowMidi by rememberSaveable { mutableIntStateOf(48) }
     var held by remember { mutableStateOf(emptySet<Int>()) }
     var lastShown by remember { mutableStateOf<Set<Int>>(emptySet()) }
+    var lastPad by remember { mutableStateOf<Int?>(null) }
+    val drums = settings.keySound == KeySound.DRUMS
     val notations = vm.availableNotation(idea)
     // the notes the written music is playing right now (only while it plays), shown on the keys
     val lit by remember(notation, settings.showNotesOnKeys) { derivedStateOf { if (settings.showNotesOnKeys && notation != NotationKind.OFF && playing) vm.litNotes(backingMs) else emptySet() } }
     val litColor = if (notation == NotationKind.TAB) TabLit else ScoreLit
 
-    fun press(midi: Int, velocity: Float) { synth.noteOn(midi, velocity); held = held + midi; lastShown = held }
+    fun press(midi: Int, velocity: Float) { synth.noteOn(midi, velocity); held = held + midi; lastShown = held; lastPad = midi }
     fun release(midi: Int) { synth.noteOff(midi); held = held - midi }
     fun releaseAll() { held.forEach { synth.noteOff(it) }; held = emptySet() }
 
@@ -210,7 +214,8 @@ fun PianoScreen(ideaId: String, onBack: () -> Unit) {
                 }
                 SoundPicker(settings.keySound) { s -> container.settings.update { it.copy(keySound = s) } }
                 Spacer(Modifier.weight(1f))
-                ChordWindow(
+                if (drums) DrumWindow(lastPad?.let { com.naryzach.pocketstudio.audio.DrumKit.padFor(it)?.label }, held.isNotEmpty())
+                else ChordWindow(
                     shown = held.ifEmpty { lastShown }, live = held.isNotEmpty(), lowMidi = lowMidi,
                     onDown = { releaseAll(); lowMidi = lowMidi - 12 }, onUp = { releaseAll(); lowMidi = lowMidi + 12 },
                 )
@@ -219,7 +224,10 @@ fun PianoScreen(ideaId: String, onBack: () -> Unit) {
             }
 
             // ---- the keys
-            BoxWithConstraints(Modifier.fillMaxWidth().weight(1f).padding(horizontal = 6.dp, vertical = 6.dp)) {
+            // the kit is another face for the same instrument: pads instead of keys
+            if (drums) Box(Modifier.fillMaxWidth().weight(1f).padding(horizontal = 6.dp, vertical = 6.dp)) {
+                DrumKitView(held, onHit = ::press, onRelease = ::release)
+            } else BoxWithConstraints(Modifier.fillMaxWidth().weight(1f).padding(horizontal = 6.dp, vertical = 6.dp)) {
                 val octaves = KeyboardGeometry.octavesFor(maxWidth.value)
                 val low = KeyboardGeometry.clampLow(lowMidi, octaves)
                 if (low != lowMidi) lowMidi = low
@@ -231,10 +239,27 @@ fun PianoScreen(ideaId: String, onBack: () -> Unit) {
     }
 }
 
+/** What the kit shows where the chord window is: the pad just hit. */
+@Composable
+private fun DrumWindow(last: String?, live: Boolean) {
+    Surface(Modifier.widthIn(min = 150.dp, max = 232.dp).height(52.dp), shape = RoundedCornerShape(12.dp), color = MaterialTheme.colorScheme.surfaceContainerHigh) {
+        Column(Modifier.padding(horizontal = 12.dp), verticalArrangement = Arrangement.Center) {
+            Text(last ?: "-", fontSize = 22.sp, fontWeight = FontWeight.Bold, maxLines = 1, color = if (live) MaterialTheme.colorScheme.primary else MaterialTheme.colorScheme.onSurfaceVariant)
+            Text("Drum kit", style = MaterialTheme.typography.labelSmall, color = MaterialTheme.colorScheme.onSurfaceVariant, maxLines = 1)
+        }
+    }
+}
+
+/** What the menu leaves of the window: the popup keeps 48 dp clear above it, 8 dp of padding sits above and below the items, and a little more is room to breathe. */
+private val MenuMargin = 48.dp + 16.dp + 12.dp
+
 /** The instrument the keys play, picked from a short list: pianos first, then synthesizers. */
 @Composable
 private fun SoundPicker(current: KeySound, onPick: (KeySound) -> Unit) {
     var open by remember { mutableStateOf(false) }
+    // the keyboard is sideways, so the screen is short: the menu is no taller than the window leaves room for, and scrolls inside that
+    val view = LocalView.current
+    val density = androidx.compose.ui.platform.LocalDensity.current
     Box {
         AssistChip(
             onClick = { open = true },
@@ -242,21 +267,23 @@ private fun SoundPicker(current: KeySound, onPick: (KeySound) -> Unit) {
                 Text(
                     when (current) {
                         KeySound.GRAND -> "Grand"; KeySound.BRIGHT -> "Bright"; KeySound.SOFT -> "Soft"; KeySound.ELECTRIC -> "E-piano"
-                        KeySound.PAD -> "Pad"; KeySound.LEAD -> "Lead"; KeySound.ORGAN -> "Organ"
+                        KeySound.PAD -> "Pad"; KeySound.LEAD -> "Lead"; KeySound.ORGAN -> "Organ"; KeySound.DRUMS -> "Drums"
                     },
                     maxLines = 1,
                 )
             },
             trailingIcon = { Icon(Icons.Filled.KeyboardArrowDown, null, Modifier.size(18.dp)) },
         )
-        DropdownMenu(expanded = open, onDismissRequest = { open = false }) {
+        val windowHeight = with(density) { android.graphics.Rect().also { view.getWindowVisibleDisplayFrame(it) }.bottom.toDp() }
+        DropdownMenu(expanded = open, onDismissRequest = { open = false }, modifier = Modifier.heightIn(max = (windowHeight - MenuMargin).coerceAtLeast(120.dp))) {
             var group = ""
             KeySound.entries.forEach { sound ->
                 if (sound.group != group) {
                     group = sound.group
-                    Text(group, Modifier.padding(horizontal = 16.dp, vertical = 4.dp), style = MaterialTheme.typography.labelMedium, color = MaterialTheme.colorScheme.onSurfaceVariant)
+                    Text(group, Modifier.height(16.dp).padding(horizontal = 16.dp), style = MaterialTheme.typography.labelSmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
                 }
                 DropdownMenuItem(
+                    modifier = Modifier.height(34.dp),
                     text = { Text(sound.label) },
                     onClick = { open = false; onPick(sound) },
                     trailingIcon = { if (sound == current) Icon(Icons.Filled.Check, null, Modifier.size(18.dp)) },

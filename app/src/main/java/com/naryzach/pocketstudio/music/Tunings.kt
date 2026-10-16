@@ -112,3 +112,16 @@ object Tunings {
     /** A name for a tuning made of [notes] that has none yet, e.g. "D A D G B E". */
     fun describe(notes: List<Int>, flats: Boolean): String = notes.joinToString(" ") { noteName(it, flats) }
 }
+
+/** Decides when a string counts as tuned: it has to stay in tune for [needed] readings in a row, not just pass through on its way. */
+class TuneStreak(private val needed: Int = 4) {
+    private var index = -1
+    private var count = 0
+
+    /** @return true once string [index] has been in tune for long enough (and on every reading after that while it stays so). */
+    fun hear(index: Int?, inTune: Boolean): Boolean {
+        if (index == null || !inTune) { this.index = -1; count = 0; return false }
+        if (index == this.index) count++ else { this.index = index; count = 1 }
+        return count >= needed
+    }
+}

@@ -308,7 +308,8 @@ enum class KeySound(val label: String, val group: String) {
     ELECTRIC("Electric piano", "Piano"),
     PAD("Warm pad", "Synth"),
     LEAD("Lead", "Synth"),
-    ORGAN("Organ", "Synth");
+    ORGAN("Organ", "Synth"),
+    DRUMS("Drum kit", "Drums");
 
     fun voice(midi: Int, velocity: Float, rate: Int): Voice = when (this) {
         GRAND -> PianoVoice(midi, velocity, rate, PianoVoice.GRAND)
@@ -318,6 +319,7 @@ enum class KeySound(val label: String, val group: String) {
         PAD -> SynthVoice(midi, velocity, rate, pad = true)
         LEAD -> SynthVoice(midi, velocity, rate, pad = false)
         ORGAN -> OrganVoice(midi, velocity, rate)
+        DRUMS -> DrumVoice(midi, velocity, rate)
     }
 
     companion object {
@@ -337,10 +339,11 @@ object Synth {
      * Plays [events] into mono 16-bit sound. The loudest moment is kept just below full scale, whatever the number of notes, and the sound
      * is given [tailSec] after the last note to ring out in. Piano notes are played in [sound]. With [liftTo] set, a quiet result is brought up so its loudest moment reaches that level.
      */
-    fun render(events: List<NoteEvent>, rate: Int = RATE, tailSec: Double = 1.5, liftTo: Float? = null, sound: KeySound = KeySound.GRAND): ShortArray {
+    fun render(events: List<NoteEvent>, rate: Int = RATE, tailSec: Double = 1.5, liftTo: Float? = null, sound: KeySound = KeySound.GRAND, lengthSec: Double? = null, liveGain: Float? = null): ShortArray {
         if (events.isEmpty()) return ShortArray(0)
         val end = events.maxOf { it.startSec + it.durSec }
-        val total = ceil((end + tailSec) * rate).toInt()
+        // [lengthSec] fixes the length exactly (a loop must be a whole number of bars, whatever the notes do at the end)
+        val total = if (lengthSec != null) ceil(lengthSec * rate).toInt() else ceil((end + tailSec) * rate).toInt()
         val mix = FloatArray(total)
         for (e in events) {
             val start = (e.startSec * rate).roundToInt().coerceAtLeast(0)
@@ -356,7 +359,9 @@ object Synth {
         }
         var peak = 0f
         for (v in mix) peak = maxOf(peak, abs(v))
+        // [liveGain] is how the on-screen keys are mixed as they are played (no evening out of the level), so notes played again match the original
         val gain = when {
+            liveGain != null -> liveGain
             peak > 0.9f -> 0.9f / peak
             liftTo != null && peak > 0.001f && peak < liftTo -> liftTo / peak
             else -> 1f

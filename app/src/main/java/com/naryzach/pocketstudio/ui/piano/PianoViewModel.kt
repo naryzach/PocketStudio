@@ -84,25 +84,35 @@ class PianoViewModel(private val c: AppContainer, val ideaId: String) : ViewMode
         if (!c.keys.startRecording(file)) message.value = "Couldn't start recording."
     }
 
-    fun stopRecording() { viewModelScope.launch { save(c.keys.stopRecording()) } }
+    fun stopRecording() { viewModelScope.launch { val file = c.keys.stopRecording(); save(file, c.keys.lastNotes, c.keys.sound) } }
 
     /** Leaving the screen: whatever was being recorded is kept, and the instrument is shut down. */
     fun leave() {
         c.scope.launch {
             val recorded = c.keys.stopRecording()
+            val notes = c.keys.lastNotes
+            val sound = c.keys.sound
             c.keys.stop()
-            save(recorded)
+            save(recorded, notes, sound)
         }
     }
 
-    private suspend fun save(file: File?) {
+    private suspend fun save(file: File?, notes: List<com.naryzach.pocketstudio.music.MidiNote>, sound: com.naryzach.pocketstudio.audio.KeySound) {
         if (file == null) return
         try {
             if ((Wav.info(file)?.durationMs ?: 0L) < 400) return // a stray tap on the record button isn't a take
-            val n = c.repo.takesNow(ideaId).count { it.label.startsWith("Piano") } + 1
-            val saved = c.repo.addDerivedTake(ideaId, file, "Piano $n", "Played on the on-screen piano") ?: return
+            // named for what was played: Piano 1, Synth 1, Drums 1
+            val kind = when (sound) {
+                com.naryzach.pocketstudio.audio.KeySound.DRUMS -> "Drums"
+                com.naryzach.pocketstudio.audio.KeySound.PAD, com.naryzach.pocketstudio.audio.KeySound.LEAD, com.naryzach.pocketstudio.audio.KeySound.ORGAN -> "Synth"
+                else -> "Piano"
+            }
+            val n = c.repo.takesNow(ideaId).count { it.label.startsWith(kind) } + 1
+            val saved = c.repo.addDerivedTake(ideaId, file, "$kind $n", "Played on the on-screen ${if (kind == "Drums") "drum kit" else "keys"}") ?: return
             c.repo.setTakeMix(saved.takeId, 1f, 0f, true, 0) // joins the mix like any layer recorded over the others
-            message.value = "Saved as Piano $n, in the mix."
+            // the notes themselves are kept too, so the take can be sped up, moved in pitch and edited without going through a microphone
+            if (notes.isNotEmpty()) c.repo.setTakeNotes(saved.takeId, com.naryzach.pocketstudio.music.MidiCodec.encode(notes), sound.name)
+            message.value = "Saved as $kind $n, in the mix."
         } finally {
             file.delete()
         }

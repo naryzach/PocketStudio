@@ -17,20 +17,25 @@ import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.padding
+import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.filled.ArrowDropDown
+import androidx.compose.material.icons.filled.Check
 import androidx.compose.material3.ExperimentalMaterial3Api
+import androidx.compose.material3.FilterChip
 import androidx.compose.material3.Icon
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Scaffold
 import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
+import androidx.compose.material3.TextButton
 import androidx.compose.material3.TopAppBar
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.DisposableEffect
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableStateListOf
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.setValue
@@ -46,6 +51,7 @@ import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import com.naryzach.pocketstudio.audio.RecPhase
+import com.naryzach.pocketstudio.music.TuneStreak
 import com.naryzach.pocketstudio.music.Tunings
 import com.naryzach.pocketstudio.ui.components.Notice
 import com.naryzach.pocketstudio.ui.rememberContainer
@@ -66,6 +72,9 @@ fun TunerScreen() {
     val tuning = Tunings.find(settings.tuningId, settings.customTunings)
     // tapping a string holds the tuner on it; tapping it again, or changing tuning, goes back to following the sound
     var locked by remember(tuning.id) { mutableStateOf<Int?>(null) }
+    // strings that have been in tune during this visit; leaving the tuner or changing the tuning starts again
+    val tunedMarks = remember(tuning.id) { mutableStateListOf<Int>() }
+    val streak = remember(tuning.id) { TuneStreak() }
 
     val permission = rememberLauncherForActivityResult(ActivityResultContracts.RequestPermission()) { granted ->
         error = if (granted) tuner.start() else "Microphone permission is needed to tune."
@@ -99,6 +108,26 @@ fun TunerScreen() {
                 }
             }
 
+            Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                // just say what note is being played, with no strings to tune to
+                FilterChip(
+                    selected = tuning.isChromatic,
+                    onClick = {
+                        container.settings.update { s ->
+                            if (tuning.isChromatic) s.copy(tuningId = s.lastStringTuningId.takeIf { it != Tunings.CHROMATIC.id } ?: Tunings.DEFAULT_ID)
+                            else s.copy(tuningId = Tunings.CHROMATIC.id, lastStringTuningId = tuning.id)
+                        }
+                    },
+                    label = { Text("Any note") },
+                )
+                FilterChip(
+                    selected = settings.tunerMarkTuned,
+                    onClick = { container.settings.update { it.copy(tunerMarkTuned = !it.tunerMarkTuned) } },
+                    label = { Text("Mark tuned strings") },
+                    leadingIcon = if (settings.tunerMarkTuned) { { Icon(Icons.Filled.Check, null, Modifier.size(16.dp)) } } else null,
+                )
+            }
+
             if (recording) Notice("A recording is in progress. Finish it before tuning.")
             error?.let { Notice(it) }
 
@@ -107,6 +136,11 @@ fun TunerScreen() {
             val targetMidi = targetIndex?.let { tuning.notes[it] }
             val cents = r?.let { if (targetMidi != null) Tunings.cents(it.frequency, targetMidi) else it.cents }
             val tuned = cents != null && abs(cents) <= 5f
+            // a string counts as tuned once it has held in tune for a few readings, not just passed through on its way
+            LaunchedEffect(r) {
+                val index = targetIndex
+                if (streak.hear(index, tuned) && settings.tunerMarkTuned && index != null && index !in tunedMarks) tunedMarks.add(index)
+            }
 
             Text(
                 when {
@@ -139,19 +173,36 @@ fun TunerScreen() {
                 Row(Modifier.fillMaxWidth().padding(top = 4.dp), horizontalArrangement = Arrangement.spacedBy(6.dp)) {
                     tuning.notes.forEachIndexed { i, midi ->
                         val on = targetIndex == i
+                        val done = settings.tunerMarkTuned && i in tunedMarks
                         Column(
                             Modifier.weight(1f)
-                                .background(if (on) MaterialTheme.colorScheme.primaryContainer else MaterialTheme.colorScheme.surfaceContainerLow, RoundedCornerShape(12.dp))
+                                .background(
+                                    when {
+                                        done -> MaterialTheme.studio.good.copy(alpha = 0.30f)
+                                        on -> MaterialTheme.colorScheme.primaryContainer
+                                        else -> MaterialTheme.colorScheme.surfaceContainerLow
+                                    },
+                                    RoundedCornerShape(12.dp),
+                                )
                                 .clickable { locked = if (locked == i) null else i }
                                 .padding(vertical = 10.dp),
                             horizontalAlignment = Alignment.CenterHorizontally,
                         ) {
                             Text(Tunings.noteName(midi, tuning.flats), style = MaterialTheme.typography.titleLarge, fontWeight = FontWeight.Bold, maxLines = 1)
                             Text(
-                                (if (locked == i) "held" else Tunings.label(midi, tuning.flats).last().toString()),
-                                style = MaterialTheme.typography.labelSmall, color = MaterialTheme.colorScheme.onSurfaceVariant,
+                                (if (locked == i) "held" else if (done) "tuned" else Tunings.label(midi, tuning.flats).last().toString()),
+                                style = MaterialTheme.typography.labelSmall, color = if (done) MaterialTheme.studio.good else MaterialTheme.colorScheme.onSurfaceVariant,
                             )
                         }
+                    }
+                }
+                if (settings.tunerMarkTuned && tunedMarks.isNotEmpty()) {
+                    Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                        Text(
+                            if (tunedMarks.size >= tuning.notes.size) "All ${tuning.notes.size} strings tuned" else "${tunedMarks.size} of ${tuning.notes.size} tuned",
+                            style = MaterialTheme.typography.titleSmall, color = MaterialTheme.studio.good,
+                        )
+                        TextButton(onClick = { tunedMarks.clear() }) { Text("Start over") }
                     }
                 }
                 Text(
@@ -170,8 +221,8 @@ fun TunerScreen() {
     if (choosing) {
         TuningSheet(
             selectedId = tuning.id, custom = settings.customTunings,
-            onPick = { container.settings.update { s -> s.copy(tuningId = it) }; choosing = false },
-            onSaveCustom = { c -> container.settings.update { s -> s.copy(customTunings = s.customTunings.filterNot { it.id == c.id } + c, tuningId = c.id) }; choosing = false },
+            onPick = { picked -> container.settings.update { s -> s.copy(tuningId = picked, lastStringTuningId = if (picked != Tunings.CHROMATIC.id) picked else s.lastStringTuningId) }; choosing = false },
+            onSaveCustom = { c -> container.settings.update { s -> s.copy(customTunings = s.customTunings.filterNot { it.id == c.id } + c, tuningId = c.id, lastStringTuningId = c.id) }; choosing = false },
             onDeleteCustom = { id ->
                 container.settings.update { s -> s.copy(customTunings = s.customTunings.filterNot { it.id == id }, tuningId = if (s.tuningId == id) Tunings.DEFAULT_ID else s.tuningId) }
             },

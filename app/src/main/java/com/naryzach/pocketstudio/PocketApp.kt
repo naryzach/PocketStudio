@@ -4,6 +4,7 @@ import android.app.Application
 import com.naryzach.pocketstudio.audio.AudioCapture
 import com.naryzach.pocketstudio.audio.AudioFiles
 import com.naryzach.pocketstudio.audio.BackingPlayer
+import com.naryzach.pocketstudio.audio.ChordEar
 import com.naryzach.pocketstudio.audio.LiveSynth
 import com.naryzach.pocketstudio.audio.Metronome
 import com.naryzach.pocketstudio.audio.PracticeClick
@@ -36,6 +37,7 @@ class AppContainer(app: Application) {
     val exporter = Exporter(app, files)
     val player = TakePlayer()
     val tuner = Tuner(app)
+    val ear = ChordEar(app)
     val notation = NotationAudio(files) { settings.current.keySound }
     val mix = MixManager(db, files, notation)
     val chords = ChordBook(db.chords(), scope) { repo.onChanged() }

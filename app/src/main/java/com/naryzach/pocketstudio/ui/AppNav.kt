@@ -26,6 +26,7 @@ import com.naryzach.pocketstudio.ui.chords.ChordsScreen
 import com.naryzach.pocketstudio.ui.idea.IdeaScreen
 import com.naryzach.pocketstudio.ui.library.LibraryScreen
 import com.naryzach.pocketstudio.ui.library.TrashScreen
+import com.naryzach.pocketstudio.ui.midi.MidiEditorScreen
 import com.naryzach.pocketstudio.ui.piano.PianoScreen
 import com.naryzach.pocketstudio.ui.record.RecordScreen
 import com.naryzach.pocketstudio.ui.settings.SettingsScreen
@@ -81,6 +82,7 @@ fun AppNav(quickRecordSignal: Int) {
                     onRecordLayer = { nav.navigate(recordRoute(it, auto = false)) { launchSingleTop = true } },
                     onOpenSession = { nav.navigate("idea/$it") },
                     onOpenPiano = { nav.navigate("piano/$it") },
+                    onEditNotes = { nav.navigate("midi/$it") },
                 )
             }
             composable(IDEA, arguments = listOf(navArgument("id") { type = NavType.StringType })) { entry ->
@@ -117,6 +119,10 @@ fun AppNav(quickRecordSignal: Int) {
             composable("piano/{id}", arguments = listOf(navArgument("id") { type = NavType.StringType })) { entry ->
                 val id = entry.arguments?.getString("id") ?: return@composable
                 PianoScreen(ideaId = id, onBack = { nav.popBackStack() })
+            }
+            composable("midi/{id}", arguments = listOf(navArgument("id") { type = NavType.StringType })) { entry ->
+                val id = entry.arguments?.getString("id") ?: return@composable
+                MidiEditorScreen(takeId = id, onBack = { nav.popBackStack() })
             }
             composable(BACKUP) { BackupScreen(onBack = { nav.popBackStack() }) }
             composable(TRASH) { TrashScreen(onBack = { nav.popBackStack() }) }

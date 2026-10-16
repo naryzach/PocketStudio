@@ -83,6 +83,10 @@ data class TakeEntity(
     @ColumnInfo(defaultValue = "0") val bass: Int = 0,
     @ColumnInfo(defaultValue = "0") val treble: Int = 0,
     @ColumnInfo(defaultValue = "0") val reverb: Int = 0,
+    /** The notes played on the piano or drum kit to make this take (see [com.naryzach.pocketstudio.music.MidiCodec]); empty for a take from the microphone. */
+    @ColumnInfo(defaultValue = "''") val notesJson: String = "",
+    /** The sound those notes were played in: the name of a [com.naryzach.pocketstudio.audio.KeySound]. */
+    @ColumnInfo(defaultValue = "''") val noteSound: String = "",
 )
 
 /** A named point in a take ("verse starts", "fix this bit"). */

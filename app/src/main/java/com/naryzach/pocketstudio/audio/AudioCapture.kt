@@ -188,6 +188,12 @@ class AudioCapture(private val context: Context) {
         }
     }
 
+    /** Clears the clock, level and waveform once a session is over, so the next idea starts from zero instead of the last take's length. */
+    fun resetReadout() {
+        if (running) return
+        resetState()
+    }
+
     /** Stops and throws the recording away. */
     fun cancel() {
         val file = target

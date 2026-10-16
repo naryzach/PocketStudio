@@ -18,6 +18,7 @@ import com.naryzach.pocketstudio.data.db.TakeEntity
 import com.naryzach.pocketstudio.music.Score
 import kotlinx.coroutines.Job
 import kotlinx.coroutines.delay
+import kotlinx.coroutines.isActive
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.SharingStarted
 import kotlinx.coroutines.flow.StateFlow
@@ -111,24 +112,33 @@ class IdeaViewModel(private val c: AppContainer, val ideaId: String) : ViewModel
     // ---- playback ----------------------------------------------------------------------------------------------
 
     /** What to play for [take]: the file as recorded, or a copy with its own bass, treble and reverb when it has any. */
-    private suspend fun playable(take: TakeEntity): Pair<java.io.File, Long> {
-        val fx = c.mix.renderTakeFx(take)
-        return if (fx != null) fx.file to fx.durationMs else c.repo.audioFile(take) to take.durationMs
+    private class Playable(val file: java.io.File, val durationMs: Long, val baked: Float)
+
+    /** Whether [take] was played on the piano or drum kit and the player is not at normal speed: then its notes are played again at that speed. */
+    private fun remadeAtSpeed(take: TakeEntity) = take.notesJson.isNotBlank() && kotlin.math.abs(player.value.speed - 1f) > 0.01f
+
+    private suspend fun playable(take: TakeEntity): Playable {
+        val speed = player.value.speed
+        val fx = c.mix.renderTakeFx(take, speed)
+        return when {
+            fx != null -> Playable(fx.file, fx.durationMs, if (remadeAtSpeed(take)) speed else 1f)
+            else -> Playable(c.repo.audioFile(take), take.durationMs, 1f)
+        }
     }
 
     /** Loads [take] unless it already is, then runs [then]. */
     private fun withLoaded(take: TakeEntity, then: () -> Unit) {
         if (player.value.takeId == take.id) { then(); return }
         viewModelScope.launch {
-            val (file, duration) = playable(take)
-            c.player.toggle(take.id, file, duration)
+            val p = playable(take)
+            c.player.toggle(take.id, p.file, p.durationMs, p.baked)
             then()
         }
     }
 
     fun togglePlay(take: TakeEntity) {
         if (player.value.takeId == take.id) c.player.toggle(take.id, c.repo.audioFile(take), take.durationMs) // already loaded: just pause or resume
-        else viewModelScope.launch { val (file, duration) = playable(take); c.player.toggle(take.id, file, duration) }
+        else viewModelScope.launch { val p = playable(take); c.player.toggle(take.id, p.file, p.durationMs, p.baked) }
     }
 
     /** Seeks within [take], starting it first when something else (or nothing) is loaded. */
@@ -140,7 +150,20 @@ class IdeaViewModel(private val c: AppContainer, val ideaId: String) : ViewModel
         withLoaded(take) { c.player.seekTo(ms) }
     }
 
-    fun setSpeed(speed: Float) = c.player.setSpeed(speed)
+    fun setSpeed(speed: Float) {
+        c.player.setSpeed(speed)
+        // a take played on the piano is played again at the new speed rather than stretched: make that and swap it in without stopping
+        val loaded = takes.value.firstOrNull { it.id == player.value.takeId } ?: return
+        if (loaded.notesJson.isBlank()) return
+        val s = c.player.state.value.speed
+        if (kotlin.math.abs(c.player.bakedSpeed(loaded.id) - s) < 0.04f) return
+        viewModelScope.launch {
+            delay(200) // while the slider is still moving, wait for it to settle
+            if (kotlin.math.abs(c.player.state.value.speed - s) > 0.001f || c.player.state.value.takeId != loaded.id) return@launch
+            val p = playable(loaded)
+            c.player.swapSource(loaded.id, p.file, p.durationMs, p.baked)
+        }
+    }
     fun markLoopPoint() = c.player.markLoopPoint()
     fun toggleLoop() = c.player.toggleLoop()
     fun clearLoop() = c.player.clearLoop()
@@ -177,7 +200,13 @@ class IdeaViewModel(private val c: AppContainer, val ideaId: String) : ViewModel
     // ---- layers: the mix, trimming ------------------------------------------------------------------------------
 
     /** What the Mix card needs to draw: the rendered waveform and whether a render is running. */
-    data class MixUi(val peaks: FloatArray = FloatArray(0), val durationMs: Long = 0, val rendering: Boolean = false)
+    data class MixUi(
+        val peaks: FloatArray = FloatArray(0),
+        val durationMs: Long = 0,
+        val rendering: Boolean = false,
+        /** The mix that is playing is being remade after a change; it carries on playing meanwhile. */
+        val updating: Boolean = false,
+    )
 
     val mixUi = MutableStateFlow(MixUi())
     val mixPlayerId get() = "mix:$ideaId"
@@ -208,6 +237,8 @@ class IdeaViewModel(private val c: AppContainer, val ideaId: String) : ViewModel
     /** Renders the mix (instant when nothing changed since last time) and plays or pauses it. */
     fun playMix() {
         viewModelScope.launch {
+            // already loaded: it is kept up to date as things change, so pausing or resuming is instant
+            if (player.value.takeId == mixPlayerId) { c.player.toggle(mixPlayerId, java.io.File(""), 0); return@launch }
             val rendered = renderMix() ?: return@launch
             c.player.toggle(mixPlayerId, rendered.file, rendered.durationMs)
         }
@@ -215,28 +246,65 @@ class IdeaViewModel(private val c: AppContainer, val ideaId: String) : ViewModel
 
     fun seekMix(fraction: Float) {
         viewModelScope.launch {
+            if (player.value.takeId == mixPlayerId) {
+                c.player.seekTo((fraction * player.value.durationMs.coerceAtLeast(mixUi.value.durationMs)).toLong())
+                return@launch
+            }
             val rendered = renderMix() ?: return@launch
-            if (player.value.takeId != mixPlayerId) c.player.toggle(mixPlayerId, rendered.file, rendered.durationMs)
+            c.player.toggle(mixPlayerId, rendered.file, rendered.durationMs)
             c.player.seekTo((fraction * rendered.durationMs).toLong())
         }
     }
 
+    private fun notationRequest(): NotationRequest? {
+        val kind = notationChoice.value
+        return if (kind == NotationKind.OFF) null else NotationRequest(kind, notationVolume.value, tempo())
+    }
+
     private suspend fun renderMix(): com.naryzach.pocketstudio.data.RenderedMix? {
         mixUi.value = mixUi.value.copy(rendering = true)
-        val kind = notationChoice.value
-        val request = if (kind == NotationKind.OFF) null else NotationRequest(kind, notationVolume.value, tempo())
-        val rendered = c.mix.render(ideaId, null, withSettings = true, name = "mix", withNotation = request)
+        // a mix that is playing is never overwritten: the render goes to the other of its two files
+        val rendered = c.mix.render(ideaId, null, withSettings = true, name = "mix", withNotation = notationRequest(), inUse = c.player.fileOf(mixPlayerId))
         if (rendered == null) {
             mixUi.value = mixUi.value.copy(rendering = false)
             message.value = "Switch \"In mix\" on for the takes that should play together."
             return null
         }
-        if (rendered.changed) c.player.releaseIf(mixPlayerId) // the player still holds the old render
         val peaks = if (rendered.changed || mixUi.value.peaks.isEmpty()) {
             kotlinx.coroutines.withContext(kotlinx.coroutines.Dispatchers.Default) { Peaks.heights(Wav.peaks(rendered.file)) }
         } else mixUi.value.peaks
         mixUi.value = MixUi(peaks, rendered.durationMs, rendering = false)
         return rendered
+    }
+
+    private var refreshJob: Job? = null
+
+    /**
+     * Something that goes into the mix changed while the mix is loaded in the player (playing or paused). Remake it in the background and
+     * swap it in at the same position, so editing a layer never stops the music. Changes that arrive close together become one remake.
+     */
+    private fun refreshLoadedMix() {
+        refreshJob?.cancel()
+        refreshJob = viewModelScope.launch {
+            delay(250)
+            if (player.value.takeId != mixPlayerId) return@launch
+            mixUi.value = mixUi.value.copy(updating = true)
+            val rendered = c.mix.render(ideaId, null, withSettings = true, name = "mix", withNotation = notationRequest(), inUse = c.player.fileOf(mixPlayerId))
+            if (!isActive) return@launch // a newer change has already queued its own remake
+            if (rendered == null) { // every layer was switched off: nothing is left to play
+                c.player.releaseIf(mixPlayerId)
+                mixUi.value = MixUi()
+                return@launch
+            }
+            val peaks = kotlinx.coroutines.withContext(kotlinx.coroutines.Dispatchers.Default) { Peaks.heights(Wav.peaks(rendered.file)) }
+            if (!isActive) return@launch
+            if (player.value.takeId == mixPlayerId) {
+                if (c.player.fileOf(mixPlayerId)?.absolutePath != rendered.file.absolutePath) c.player.swapSource(mixPlayerId, rendered.file, rendered.durationMs)
+                mixUi.value = MixUi(peaks, rendered.durationMs)
+            } else {
+                mixUi.value = MixUi()
+            }
+        }
     }
 
     fun notationPlayerId(kind: NotationKind) = "notation:$ideaId:${kind.name}"
@@ -348,16 +416,16 @@ class IdeaViewModel(private val c: AppContainer, val ideaId: String) : ViewModel
     fun consumeMessage() { message.value = null }
 
     init {
-        // whenever what goes into the mix changes (a layer, its level, its timing, the reverb), the picture of the old render is wrong.
+        // whenever what goes into the mix changes (a layer, its level, its timing, the reverb), the old render is out of date.
         // This sits last so every property it touches has been set up by the time it starts.
         viewModelScope.launch {
             val ideaPart = idea.map { i -> i?.let { "${it.reverb},${it.mixMaster},${it.mixBass},${it.mixTreble},${it.bpm},${it.scoreJson.hashCode()},${it.tabJson.hashCode()}" } }
             val settings = combine(ideaPart, c.settings.state.map { it.keySound }) { a, sound -> "$a,$sound" }.distinctUntilChanged()
             combine(takes, settings, notationChoice, notationVolume) { list, extra, kind, volume ->
-                list.filter { it.inMix }.joinToString("|") { "${it.id}:${it.volume}:${it.pan}:${it.offsetMs}:${it.bass},${it.treble},${it.reverb}" } + "|$extra|$kind|$volume"
+                list.filter { it.inMix }.joinToString("|") { "${it.id}:${it.volume}:${it.pan}:${it.offsetMs}:${it.bass},${it.treble},${it.reverb}:${it.durationMs}:${it.sizeBytes}" } + "|$extra|$kind|$volume"
             }.distinctUntilChanged().drop(1).collect {
-                mixUi.value = MixUi()
-                c.player.releaseIf(mixPlayerId)
+                // a mix that is playing is remade and swapped in; one that is not just forgets its old picture
+                if (player.value.takeId == mixPlayerId) refreshLoadedMix() else mixUi.value = MixUi()
             }
         }
     }

@@ -221,7 +221,8 @@ fun MixCard(
                         else Icon(if (mixPlayer?.playing == true) Icons.Filled.Pause else Icons.Filled.PlayArrow, if (mixPlayer?.playing == true) "Pause the mix" else "Play the mix")
                     }
                     Text(
-                        if (mixPlayer != null && ui.durationMs > 0) "${formatClock(mixPlayer.positionMs)} / ${formatClock(ui.durationMs)}" else if (ui.rendering) "Mixing..." else "Play the mix",
+                        if (mixPlayer != null && ui.durationMs > 0) "${formatClock(mixPlayer.positionMs)} / ${formatClock(ui.durationMs)}" + (if (ui.updating) "  ·  updating..." else "")
+                        else if (ui.rendering) "Mixing..." else "Play the mix",
                         style = MaterialTheme.typography.bodyMedium,
                     )
                 }
