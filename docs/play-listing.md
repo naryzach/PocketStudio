@@ -55,8 +55,8 @@ YOURS
 
 First release.
 
-## Contact details to fill in
+## Contact details
 
-- Email: [your contact email]
-- Website (optional): [none needed]
-- Privacy policy URL: [where you host docs/PRIVACY.md]
+- Email: the one given in the privacy policy
+- Website (optional): none needed
+- Privacy policy URL: https://naryzach.github.io/privacy/pocketstudio.html

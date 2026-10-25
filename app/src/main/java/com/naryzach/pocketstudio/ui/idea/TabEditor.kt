@@ -160,6 +160,7 @@ fun TabEditor(
     modifier: Modifier = Modifier,
     /** Where the tab is being played, if it is: the editor shows that part and bar and moves the line along. */
     playhead: TabPosition? = null,
+    compactPadding: Boolean = false,
 ) {
     var section by remember { mutableStateOf(0) }
     var sel by remember { mutableStateOf<TabSel?>(null) }
@@ -169,6 +170,7 @@ fun TabEditor(
     var addingSection by remember { mutableStateOf(false) }
     var renamingSection by remember { mutableStateOf(false) }
     val listState = rememberLazyListState()
+    val hPad = if (compactPadding) 0.dp else 16.dp
 
     val current = section.coerceIn(0, doc.sections.lastIndex)
     val bars = doc.sections[current].bars
@@ -215,8 +217,8 @@ fun TabEditor(
 
     Column(modifier.fillMaxSize()) {
         // sections
-        Row(Modifier.fillMaxWidth().padding(start = 16.dp), verticalAlignment = Alignment.CenterVertically) {
-            LazyRow(Modifier.weight(1f), horizontalArrangement = Arrangement.spacedBy(8.dp), contentPadding = PaddingValues(vertical = 6.dp)) {
+        Row(Modifier.fillMaxWidth().padding(start = hPad), verticalAlignment = Alignment.CenterVertically) {
+            LazyRow(Modifier.weight(1f), horizontalArrangement = Arrangement.spacedBy(8.dp), contentPadding = PaddingValues(vertical = 4.dp)) {
                 itemsIndexed(doc.sections) { i, s ->
                     FilterChip(selected = i == current, onClick = { section = i; sel = null }, label = { Text(s.name) })
                 }
@@ -238,7 +240,7 @@ fun TabEditor(
         // bars
         LazyColumn(
             Modifier.weight(1f), state = listState,
-            contentPadding = PaddingValues(horizontal = 16.dp, vertical = 8.dp), verticalArrangement = Arrangement.spacedBy(14.dp),
+            contentPadding = PaddingValues(horizontal = hPad, vertical = 6.dp), verticalArrangement = Arrangement.spacedBy(12.dp),
         ) {
             itemsIndexed(bars) { index, bar ->
                 BarCard(
@@ -256,19 +258,27 @@ fun TabEditor(
         }
 
         // pad
-        Surface(tonalElevation = 3.dp) {
+        Surface(tonalElevation = 3.dp, shape = RoundedCornerShape(8.dp)) {
             Column(Modifier.fillMaxWidth().padding(horizontal = 8.dp, vertical = 6.dp), verticalArrangement = Arrangement.spacedBy(4.dp)) {
-                if (sel == null) Text("Tap a spot on the tab, then type the fret.", style = MaterialTheme.typography.labelMedium, color = MaterialTheme.colorScheme.onSurfaceVariant, modifier = Modifier.padding(start = 6.dp))
-                PadRow(listOf("0", "1", "2", "3", "4", "5", "6", "7"), sel != null, ::press)
-                PadRow(listOf("8", "9", "x", "h", "p", "/", "\\", "~"), sel != null, ::press)
-                Row(horizontalArrangement = Arrangement.spacedBy(4.dp)) {
-                    PadKey("b", sel != null, Modifier.weight(1f)) { press("b") }
-                    PadKey("⌫", sel != null, Modifier.weight(1f)) { press("clear") }
-                    PadKey("◀", sel != null, Modifier.weight(1f)) { move(-1, 0) }
-                    PadKey("▶", sel != null, Modifier.weight(1f)) { move(1, 0) }
-                    PadKey("▲", sel != null, Modifier.weight(1f)) { move(0, -1) }
-                    PadKey("▼", sel != null, Modifier.weight(1f)) { move(0, 1) }
-                    Spacer(Modifier.weight(2f))
+                if (sel == null) {
+                    Text(
+                        "Tap a spot on the tab, then type the fret.",
+                        style = MaterialTheme.typography.labelMedium,
+                        color = MaterialTheme.colorScheme.onSurfaceVariant,
+                        modifier = Modifier.padding(horizontal = 6.dp, vertical = 2.dp),
+                    )
+                } else {
+                    PadRow(listOf("0", "1", "2", "3", "4", "5", "6", "7"), true, ::press)
+                    PadRow(listOf("8", "9", "x", "h", "p", "/", "\\", "~"), true, ::press)
+                    Row(horizontalArrangement = Arrangement.spacedBy(4.dp)) {
+                        PadKey("b", true, Modifier.weight(1f)) { press("b") }
+                        PadKey("⌫", true, Modifier.weight(1f)) { press("clear") }
+                        PadKey("◀", true, Modifier.weight(1f)) { move(-1, 0) }
+                        PadKey("▶", true, Modifier.weight(1f)) { move(1, 0) }
+                        PadKey("▲", true, Modifier.weight(1f)) { move(0, -1) }
+                        PadKey("▼", true, Modifier.weight(1f)) { move(0, 1) }
+                        PadKey("Done", true, Modifier.weight(2f)) { sel = null }
+                    }
                 }
             }
         }
@@ -322,7 +332,7 @@ private fun PadRow(keys: List<String>, enabled: Boolean, onKey: (String) -> Unit
 @Composable
 private fun PadKey(label: String, enabled: Boolean, modifier: Modifier, onClick: () -> Unit) {
     FilledTonalButton(
-        onClick = onClick, enabled = enabled, modifier = modifier.height(44.dp), contentPadding = PaddingValues(0.dp),
+        onClick = onClick, enabled = enabled, modifier = modifier.height(38.dp), contentPadding = PaddingValues(0.dp),
         shape = RoundedCornerShape(8.dp),
-    ) { Text(label, fontSize = 17.sp, fontWeight = FontWeight.Medium, fontFamily = FontFamily.Monospace) }
+    ) { Text(label, fontSize = if (label.length > 1) 13.sp else 16.sp, fontWeight = FontWeight.Medium, fontFamily = FontFamily.Monospace) }
 }

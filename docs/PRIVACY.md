@@ -1,8 +1,8 @@
 # Pocket Studio privacy policy
 
-*Draft: host it on a public web page and fill in the contact line before giving the link to Google Play.*
+Live policy hosted at: [https://naryzach.github.io/privacy/pocketstudio.html](https://naryzach.github.io/privacy/pocketstudio.html)
 
-Last updated: [date]
+Last updated: October 16, 2026
 
 Pocket Studio is an app for recording and organizing song ideas. This page says what it does with your information.
 
@@ -36,4 +36,5 @@ If this policy changes, the new version will be posted at this address with a ne
 
 ## Contact
 
-[your contact email]
+Ryan (naryzach): ryan5071@gmail.com
+

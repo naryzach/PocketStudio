@@ -23,6 +23,7 @@ import androidx.navigation.navArgument
 import com.naryzach.pocketstudio.audio.RecPhase
 import com.naryzach.pocketstudio.ui.backup.BackupScreen
 import com.naryzach.pocketstudio.ui.chords.ChordsScreen
+import com.naryzach.pocketstudio.ui.chords.TheoryScreen
 import com.naryzach.pocketstudio.ui.idea.IdeaScreen
 import com.naryzach.pocketstudio.ui.library.LibraryScreen
 import com.naryzach.pocketstudio.ui.library.TrashScreen
@@ -34,6 +35,7 @@ import com.naryzach.pocketstudio.ui.studio.StudioScreen
 import com.naryzach.pocketstudio.ui.tuner.TunerScreen
 
 private const val IDEA = "idea/{id}"
+private const val STUDIO = "studio"
 private const val RECORD = "record?ideaId={ideaId}&auto={auto}"
 private const val BACKUP = "backup"
 private const val SETTINGS = "settings"
@@ -77,10 +79,19 @@ fun AppNav(quickRecordSignal: Int) {
             }
             composable(Dest.TUNER.route) { TunerScreen() }
             composable(Dest.CHORDS.route) { ChordsScreen() }
-            composable(Dest.STUDIO.route) {
+            composable(Dest.THEORY.route) {
+                TheoryScreen(
+                    onShowChord = { chord ->
+                        container.requestedChord.value = chord
+                        nav.goTo(Dest.CHORDS)
+                    },
+                    onOpenIdea = { nav.navigate("idea/$it") },
+                )
+            }
+            composable(STUDIO) {
                 StudioScreen(
+                    onBack = { nav.popBackStack() },
                     onRecordLayer = { nav.navigate(recordRoute(it, auto = false)) { launchSingleTop = true } },
-                    onOpenSession = { nav.navigate("idea/$it") },
                     onOpenPiano = { nav.navigate("piano/$it") },
                     onEditNotes = { nav.navigate("midi/$it") },
                 )
@@ -91,7 +102,7 @@ fun AppNav(quickRecordSignal: Int) {
                 IdeaScreen(
                     ideaId = id, onBack = { nav.popBackStack() },
                     onRecord = { nav.navigate(recordRoute(it, auto = false)) { launchSingleTop = true } },
-                    onOpenStudio = { container.studioIdea.value = it; nav.goTo(Dest.STUDIO) },
+                    onOpenStudio = { container.studioIdea.value = it; nav.navigate(STUDIO) { launchSingleTop = true } },
                 )
             }
             composable(

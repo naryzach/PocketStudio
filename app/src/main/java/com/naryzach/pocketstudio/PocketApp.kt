@@ -51,6 +51,8 @@ class AppContainer(app: Application) {
 
     /** The session the Studio tab is working on: set when a session is opened, or picked in the Studio itself. */
     val studioIdea = MutableStateFlow<String?>(null)
+    /** A chord requested from the Theory tab to be shown in the Chords tab. */
+    val requestedChord = MutableStateFlow<String?>(null)
     val sync = SyncManager(app, db, settings, secrets, files)
     val recording = RecordingController(app, AudioCapture(app), Metronome(), repo, settings, files, scope, mix, BackingPlayer())
 }

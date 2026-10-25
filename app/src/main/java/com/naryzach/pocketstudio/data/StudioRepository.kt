@@ -89,6 +89,8 @@ class StudioRepository(
 
     fun songTracks(ideaId: String) = song.tracks(ideaId)
     fun songClips(ideaId: String) = song.clips(ideaId)
+    suspend fun songClipsNow(ideaId: String): List<SongClipEntity> = song.clipsNow(ideaId)
+    suspend fun songTracksNow(ideaId: String): List<SongTrackEntity> = song.tracksNow(ideaId)
 
     private suspend fun songChanged(ideaId: String) { ideas.touch(ideaId, now()); onChanged() }
 

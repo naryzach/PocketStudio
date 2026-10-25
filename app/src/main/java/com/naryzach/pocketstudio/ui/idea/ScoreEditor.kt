@@ -80,6 +80,7 @@ fun ScoreEditor(
     modifier: Modifier = Modifier,
     /** The (bar, sixteenth) being played right now, to light up while the music plays. */
     playhead: Pair<Int, Int>? = null,
+    compactPadding: Boolean = false,
 ) {
     var base by rememberSaveable { mutableStateOf(4) }       // the length of the next note, in sixteenths, without a dot
     var dotted by rememberSaveable { mutableStateOf(false) }
@@ -90,6 +91,8 @@ fun ScoreEditor(
     var mark by remember { mutableStateOf<Pair<Int, Int>?>(null) }
     val undo = remember { mutableStateListOf<Score>() }
     val redo = remember { mutableStateListOf<Score>() }
+    val hPad = if (compactPadding) 0.dp else 12.dp
+    val sysPad = if (compactPadding) 0.dp else 8.dp
 
     fun commit(next: Score) {
         if (next == score) return
@@ -114,7 +117,7 @@ fun ScoreEditor(
 
     Column(modifier.fillMaxWidth(), verticalArrangement = Arrangement.spacedBy(4.dp)) {
         // line one: how long the next note is
-        Row(Modifier.horizontalScroll(rememberScrollState()).padding(horizontal = 12.dp), horizontalArrangement = Arrangement.spacedBy(6.dp), verticalAlignment = Alignment.CenterVertically) {
+        Row(Modifier.horizontalScroll(rememberScrollState()).padding(horizontal = hPad), horizontalArrangement = Arrangement.spacedBy(6.dp), verticalAlignment = Alignment.CenterVertically) {
             listOf(16, 8, 4, 2, 1).forEach { l ->
                 NoteLengthButton(l, selected = base == l, onClick = { base = l })
             }
@@ -122,7 +125,7 @@ fun ScoreEditor(
             FilterChip(selected = tool == Tool.Erase, onClick = { tool = if (tool == Tool.Erase) Tool.Note else Tool.Erase }, label = { Text("Erase") })
         }
         // line two: accidentals, undo, and the rest of the settings in one menu
-        Row(Modifier.horizontalScroll(rememberScrollState()).padding(horizontal = 12.dp), horizontalArrangement = Arrangement.spacedBy(6.dp), verticalAlignment = Alignment.CenterVertically) {
+        Row(Modifier.horizontalScroll(rememberScrollState()).padding(horizontal = hPad), horizontalArrangement = Arrangement.spacedBy(6.dp), verticalAlignment = Alignment.CenterVertically) {
             listOf(1 to "♯", -1 to "♭", 0 to "♮").forEach { (a, label) ->
                 FilterChip(selected = alter == a, onClick = { alter = if (alter == a) 2 else a }, label = { Text(label) })
             }
@@ -153,8 +156,8 @@ fun ScoreEditor(
         val listState = rememberLazyListState()
         BoxWithConstraints(Modifier.weight(1f).fillMaxWidth()) {
             val density = LocalDensity.current
-            val widthPx = with(density) { (maxWidth - 16.dp).toPx() }
-            val g = with(density) { (if (perLine == 1) 11.dp else 9.dp).toPx() }
+            val widthPx = with(density) { (maxWidth - sysPad * 2).toPx() }
+            val g = with(density) { (if (perLine == 1) 12.dp else 10.dp).toPx() }
             val systems = remember(score.bars.size, score.num, score.den, score.fifths, perLine, widthPx, g) { ScoreLayout.systems(score, perLine, widthPx, g) }
             // keep the line being played in view
             LaunchedEffect(playhead?.first, perLine) {
@@ -162,7 +165,7 @@ fun ScoreEditor(
                 val line = bar / perLine
                 if (listState.layoutInfo.visibleItemsInfo.none { it.index == line }) listState.animateScrollToItem(line)
             }
-            LazyColumn(Modifier.fillMaxWidth(), state = listState, contentPadding = androidx.compose.foundation.layout.PaddingValues(horizontal = 8.dp, vertical = 4.dp)) {
+            LazyColumn(Modifier.fillMaxWidth(), state = listState, contentPadding = androidx.compose.foundation.layout.PaddingValues(horizontal = sysPad, vertical = 4.dp)) {
                 itemsIndexed(systems) { _, sys ->
                     Canvas(
                         Modifier.fillMaxWidth().height(with(density) { sys.height.toDp() })
@@ -173,7 +176,7 @@ fun ScoreEditor(
                     Text(
                         "Tap the top staff for your right hand and the bottom one for your left. Tap the same spot again to build a chord." +
                             if (base == 1 && perLine > 1) " For sixteenths, choose 1 bar per line in the settings." else "",
-                        style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant, modifier = Modifier.padding(horizontal = 8.dp, vertical = 8.dp),
+                        style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant, modifier = Modifier.padding(horizontal = sysPad, vertical = 8.dp),
                     )
                 }
             }

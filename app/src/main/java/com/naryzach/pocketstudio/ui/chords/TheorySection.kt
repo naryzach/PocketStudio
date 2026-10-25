@@ -28,6 +28,7 @@ import androidx.compose.foundation.lazy.items
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.filled.Add
+import androidx.compose.material.icons.filled.ArrowDropDown
 import androidx.compose.material.icons.filled.Close
 import androidx.compose.material.icons.filled.Hearing
 import androidx.compose.material.icons.filled.MusicNote
@@ -76,6 +77,7 @@ import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import com.naryzach.pocketstudio.audio.RecPhase
 import com.naryzach.pocketstudio.audio.KeySound
 import com.naryzach.pocketstudio.audio.SoundPreview
+import com.naryzach.pocketstudio.data.StudioRepository
 import com.naryzach.pocketstudio.music.ChordTheory
 import com.naryzach.pocketstudio.music.Circle
 import com.naryzach.pocketstudio.music.KeyboardGeometry
@@ -88,6 +90,7 @@ import com.naryzach.pocketstudio.music.TheoryPlayback
 import com.naryzach.pocketstudio.music.Tunings
 import com.naryzach.pocketstudio.ui.components.Collapsible
 import com.naryzach.pocketstudio.ui.components.Notice
+import com.naryzach.pocketstudio.ui.idea.TextPromptDialog
 import com.naryzach.pocketstudio.ui.rememberContainer
 import com.naryzach.pocketstudio.ui.theme.studio
 import kotlinx.coroutines.delay
@@ -98,18 +101,39 @@ import kotlin.math.ln
 import kotlin.math.roundToInt
 import kotlin.math.sqrt
 
+import androidx.compose.foundation.layout.fillMaxSize
+import androidx.compose.foundation.rememberScrollState
+import androidx.compose.foundation.verticalScroll
+import androidx.compose.material3.Scaffold
+import androidx.compose.material3.TopAppBar
+
 /**
  * The sound the theory cards play with: the one chosen for the piano screen, but a drum kit makes no sense for hearing a chord, a key or a
  * scale, so then it is a piano (the choice itself is left alone, so the piano screen still opens with the kit).
  */
 internal fun previewSound(chosen: KeySound): KeySound = if (chosen == KeySound.DRUMS) KeySound.GRAND else chosen
 
+@Composable
+fun TheoryScreen(onShowChord: (String) -> Unit, onOpenIdea: (String) -> Unit = {}) {
+    Scaffold(
+        topBar = {
+            TopAppBar(title = { Text("Theory") })
+        },
+    ) { padding ->
+        Column(
+            Modifier.padding(padding).fillMaxSize().verticalScroll(rememberScrollState()).padding(vertical = 6.dp),
+        ) {
+            TheorySection(onShowChord = onShowChord, onOpenIdea = onOpenIdea)
+        }
+    }
+}
+
 /**
  * Music theory, in four cards that start closed: name the chord being played by listening, an interactive circle of fifths, a progression
  * builder, and a scale reference that shows what to play and listens while you play it.
  */
 @Composable
-fun TheorySection(onShowChord: (String) -> Unit) {
+fun TheorySection(onShowChord: (String) -> Unit, onOpenIdea: (String) -> Unit = {}) {
     val container = rememberContainer()
     val settings by container.settings.state.collectAsStateWithLifecycle()
     val key = MusicKey.parse(settings.theoryKey) ?: MusicKey(0, false)
@@ -120,13 +144,12 @@ fun TheorySection(onShowChord: (String) -> Unit) {
     fun hear(name: String) { scope.launch { SoundPreview.playEvents(TheoryPlayback.chord(name), sound, tailSec = 0.8) } }
 
     Column(Modifier.padding(horizontal = 16.dp), verticalArrangement = Arrangement.spacedBy(10.dp)) {
-        Text("Music theory", style = MaterialTheme.typography.titleMedium, modifier = Modifier.padding(top = 6.dp))
         ListenCard(onShowChord)
         CircleCard(
             key = key, onKey = ::setKey, onHear = ::hear,
             onAdd = { token -> container.settings.update { it.copy(progression = it.progression + token) } },
         )
-        ProgressionCard(key = key, onKey = ::setKey, onHear = ::hear, onShowChord = onShowChord)
+        ProgressionCard(key = key, onKey = ::setKey, onHear = ::hear, onShowChord = onShowChord, onOpenIdea = onOpenIdea)
         ScalesCard()
     }
 }
@@ -321,7 +344,13 @@ private fun CircleWheel(key: MusicKey, onPick: (MusicKey) -> Unit) {
 // ---- 3. progression builder ---------------------------------------------------------------------------------------------
 
 @Composable
-private fun ProgressionCard(key: MusicKey, onKey: (MusicKey) -> Unit, onHear: (String) -> Unit, onShowChord: (String) -> Unit) {
+private fun ProgressionCard(
+    key: MusicKey,
+    onKey: (MusicKey) -> Unit,
+    onHear: (String) -> Unit,
+    onShowChord: (String) -> Unit,
+    onOpenIdea: (String) -> Unit = {},
+) {
     val container = rememberContainer()
     val settings by container.settings.state.collectAsStateWithLifecycle()
     val scope = rememberCoroutineScope()
@@ -333,6 +362,7 @@ private fun ProgressionCard(key: MusicKey, onKey: (MusicKey) -> Unit, onHear: (S
     var bar by remember { mutableIntStateOf(-1) }
     var selected by remember { mutableIntStateOf(-1) }
     var sessionMenu by remember { mutableStateOf(false) }
+    var creatingSession by remember { mutableStateOf(false) }
     var sentTo by remember { mutableStateOf<String?>(null) }
     val rows by remember { container.repo.rows("", false) }.collectAsStateWithLifecycle(initialValue = emptyList())
     val bpm = settings.bpm
@@ -358,18 +388,67 @@ private fun ProgressionCard(key: MusicKey, onKey: (MusicKey) -> Unit, onHear: (S
     }
     DisposableEffect(Unit) { onDispose { SoundPreview.stop() } }
 
+    var noteMenuOpen by remember { mutableStateOf(false) }
+    var modeMenuOpen by remember { mutableStateOf(false) }
+    val currentRootName = Spelling.ROOTS.firstOrNull { Spelling.pitchClass(it) == key.tonic } ?: Spelling.name(key.tonic, false)
+
     Collapsible(
         "Progression builder", stateKey = "theory-progression",
         summary = if (tokens.isEmpty()) "Build a chord progression" else "${key.name} · ${chords.joinToString(" ")}",
     ) {
-        // the key
-        Row(horizontalArrangement = Arrangement.spacedBy(8.dp), verticalAlignment = Alignment.CenterVertically) {
-            Text("Key", style = MaterialTheme.typography.labelLarge)
-            FilterChip(selected = !key.minor, onClick = { onKey(MusicKey(key.tonic, false)) }, label = { Text("Major") })
-            FilterChip(selected = key.minor, onClick = { onKey(MusicKey(key.tonic, true)) }, label = { Text("Minor") })
-        }
-        LazyRow(horizontalArrangement = Arrangement.spacedBy(6.dp), contentPadding = PaddingValues(vertical = 2.dp)) {
-            items(Spelling.ROOTS) { r -> FilterChip(selected = Spelling.pitchClass(r) == key.tonic, onClick = { onKey(MusicKey(Spelling.pitchClass(r), key.minor)) }, label = { Text(r) }) }
+        // the key: note and mode dropdowns on the same line
+        Row(
+            modifier = Modifier.fillMaxWidth(),
+            horizontalArrangement = Arrangement.spacedBy(8.dp),
+            verticalAlignment = Alignment.CenterVertically,
+        ) {
+            Box(modifier = Modifier.weight(1f)) {
+                OutlinedButton(
+                    onClick = { noteMenuOpen = true },
+                    modifier = Modifier.fillMaxWidth(),
+                    contentPadding = PaddingValues(horizontal = 12.dp, vertical = 8.dp),
+                ) {
+                    Text("Key: $currentRootName", modifier = Modifier.weight(1f), maxLines = 1)
+                    Icon(Icons.Filled.ArrowDropDown, contentDescription = null)
+                }
+                DropdownMenu(expanded = noteMenuOpen, onDismissRequest = { noteMenuOpen = false }) {
+                    Spelling.ROOTS.forEach { r ->
+                        DropdownMenuItem(
+                            text = { Text(r) },
+                            onClick = {
+                                noteMenuOpen = false
+                                onKey(MusicKey(Spelling.pitchClass(r), key.minor))
+                            },
+                        )
+                    }
+                }
+            }
+            Box(modifier = Modifier.weight(1f)) {
+                OutlinedButton(
+                    onClick = { modeMenuOpen = true },
+                    modifier = Modifier.fillMaxWidth(),
+                    contentPadding = PaddingValues(horizontal = 12.dp, vertical = 8.dp),
+                ) {
+                    Text(if (key.minor) "Minor" else "Major", modifier = Modifier.weight(1f), maxLines = 1)
+                    Icon(Icons.Filled.ArrowDropDown, contentDescription = null)
+                }
+                DropdownMenu(expanded = modeMenuOpen, onDismissRequest = { modeMenuOpen = false }) {
+                    DropdownMenuItem(
+                        text = { Text("Major") },
+                        onClick = {
+                            modeMenuOpen = false
+                            onKey(MusicKey(key.tonic, false))
+                        },
+                    )
+                    DropdownMenuItem(
+                        text = { Text("Minor") },
+                        onClick = {
+                            modeMenuOpen = false
+                            onKey(MusicKey(key.tonic, true))
+                        },
+                    )
+                }
+            }
         }
         // ideas to start from
         Text("Start from", style = MaterialTheme.typography.labelLarge)
@@ -417,8 +496,16 @@ private fun ProgressionCard(key: MusicKey, onKey: (MusicKey) -> Unit, onHear: (S
             FlowRow(horizontalArrangement = Arrangement.spacedBy(4.dp)) {
                 selected.takeIf { it in chords.indices && chords[it] != "?" }?.let { i -> TextButton(onClick = { onShowChord(chords[i]) }) { Text("Fingerings for ${chords[i]}") } }
                 Box {
-                    TextButton(onClick = { sessionMenu = true }, enabled = rows.isNotEmpty()) { Text("Use in a session...") }
+                    TextButton(onClick = { sessionMenu = true }, enabled = chords.any { it != "?" }) { Text("Use in a session...") }
                     DropdownMenu(expanded = sessionMenu, onDismissRequest = { sessionMenu = false }) {
+                        DropdownMenuItem(
+                            text = { Text("New session...") },
+                            leadingIcon = { Icon(Icons.Filled.Add, contentDescription = null) },
+                            onClick = {
+                                sessionMenu = false
+                                creatingSession = true
+                            },
+                        )
                         rows.take(8).forEach { r ->
                             DropdownMenuItem(
                                 text = { Text(r.title) },
@@ -445,6 +532,27 @@ private fun ProgressionCard(key: MusicKey, onKey: (MusicKey) -> Unit, onHear: (S
         }
         Hint("Each chord plays for a bar of four beats. The numerals stay the same when you change key, so a progression you like can be heard in any key.")
     }
+
+    if (creatingSession) {
+        TextPromptDialog(
+            title = "New session",
+            label = "Title",
+            initial = StudioRepository.defaultTitle(),
+            confirm = "Create",
+            onConfirm = { title ->
+                creatingSession = false
+                scope.launch {
+                    val cleanTitle = title.ifBlank { StudioRepository.defaultTitle() }
+                    val id = container.repo.newIdea(cleanTitle)
+                    container.repo.setChordSet(id, chords.filter { it != "?" }.distinct())
+                    container.repo.setMeta(id, bpm, key.name)
+                    sentTo = cleanTitle
+                    onOpenIdea(id)
+                }
+            },
+            onDismiss = { creatingSession = false },
+        )
+    }
 }
 
 // ---- 4. scales ----------------------------------------------------------------------------------------------------------------
@@ -465,6 +573,72 @@ private fun ScalesCard() {
     val tuning = Tunings.find(settings.tuningId, settings.customTunings).takeIf { !it.isChromatic } ?: Tunings.find(Tunings.DEFAULT_ID, emptyList())
     val nameOf = remember(root, scaleId) { pcs.zip(names).toMap() }
 
+    val minMidi = tuning.notes.minOrNull() ?: 40
+    val maxMidi = (tuning.notes.maxOrNull() ?: 64) + 12
+    val guitarLow = (minMidi + 12).coerceAtMost((maxMidi - 23).coerceAtLeast(minMidi))
+    val scaleRunMidis = remember(rootPc, scale, both, onPiano, guitarLow) {
+        Scales.runMidis(rootPc, scale, if (onPiano) 60 else guitarLow, both)
+    }
+
+    // playback & highlighting state
+    var playingMidis by remember { mutableStateOf<List<Int>>(emptyList()) }
+    var playingStartStep by remember { mutableIntStateOf(-1) }
+    var playingNoteSec by remember { mutableStateOf(0.4) }
+    var activeMidi by remember { mutableStateOf<Int?>(null) }
+    var activeStepIndex by remember { mutableIntStateOf(-1) }
+    var heardMidi by remember { mutableStateOf<Int?>(null) }
+
+    fun playNotes(midis: List<Int>, noteSec: Double = 0.4, startStep: Int = -1) {
+        playingMidis = midis
+        playingNoteSec = noteSec
+        playingStartStep = startStep
+        activeMidi = midis.firstOrNull()
+        activeStepIndex = startStep
+        scope.launch {
+            SoundPreview.playEvents(TheoryPlayback.run(midis, noteSec), previewSound(settings.keySound))
+        }
+    }
+
+    fun stopPreview() {
+        SoundPreview.stop()
+        playingMidis = emptyList()
+        activeMidi = null
+        activeStepIndex = -1
+    }
+
+    LaunchedEffect(playingMidis, playingStartStep, playingNoteSec) {
+        if (playingMidis.isEmpty()) {
+            activeMidi = null
+            activeStepIndex = -1
+            return@LaunchedEffect
+        }
+        var started = false
+        var waitTicks = 0
+        while (playingMidis.isNotEmpty()) {
+            val pos = SoundPreview.positionSec()
+            if (pos == null) {
+                if (!started && waitTicks < 25) {
+                    waitTicks++
+                    delay(25)
+                    continue
+                }
+                break
+            }
+            started = true
+            val idx = (pos / playingNoteSec).toInt()
+            if (idx in playingMidis.indices) {
+                activeMidi = playingMidis[idx]
+                activeStepIndex = if (playingStartStep >= 0) playingStartStep + idx else -1
+            } else {
+                break
+            }
+            delay(25)
+        }
+        playingMidis = emptyList()
+        activeMidi = null
+        activeStepIndex = -1
+    }
+
     // practising by listening
     val reading by container.tuner.reading.collectAsStateWithLifecycle()
     val session by container.recording.session.collectAsStateWithLifecycle()
@@ -481,21 +655,31 @@ private fun ScalesCard() {
     fun beginPractice() {
         error = null
         if (recording) return
+        stopPreview()
         if (!container.tuner.hasPermission()) { permission.launch(Manifest.permission.RECORD_AUDIO); return }
         error = container.tuner.start()
         if (error == null) { practice = ScalePractice(Scales.run(rootPc, scale, both)); progress = 0; wrong = null }
     }
-    fun endPractice() { container.tuner.stop(); practice = null; wrong = null }
+    fun endPractice() { container.tuner.stop(); practice = null; wrong = null; heardMidi = null }
     // a new scale or root means starting the practice again
-    LaunchedEffect(root, scaleId, both) { if (practice != null) endPractice() }
+    LaunchedEffect(root, scaleId, both) {
+        if (practice != null) endPractice()
+        if (playingMidis.isNotEmpty()) stopPreview()
+    }
     // each note heard goes to the practice, which decides if it is the one asked for
     LaunchedEffect(reading) {
-        val p = practice ?: return@LaunchedEffect
-        val r = reading
-        val pc = r?.let { n ->
-            val midi = 69 + 12 * ln(n.frequency / 440.0) / ln(2.0)
-            if (kotlin.math.abs(midi - midi.roundToInt()) <= 0.4) Math.floorMod(midi.roundToInt(), 12) else null
+        val p = practice
+        if (p == null) {
+            heardMidi = null
+            return@LaunchedEffect
         }
+        val r = reading
+        val midiInt = r?.let { n ->
+            val midi = 69 + 12 * ln(n.frequency / 440.0) / ln(2.0)
+            if (kotlin.math.abs(midi - midi.roundToInt()) <= 0.4) midi.roundToInt() else null
+        }
+        heardMidi = midiInt
+        val pc = midiInt?.let { Math.floorMod(it, 12) }
         when (p.hear(pc)) {
             ScalePractice.Verdict.RIGHT -> { progress = p.index; wrong = null }
             ScalePractice.Verdict.WRONG -> wrong = p.lastWrong
@@ -504,30 +688,95 @@ private fun ScalesCard() {
     }
     DisposableEffect(Unit) { onDispose { container.tuner.stop(); SoundPreview.stop() } }
 
+    val displayMidi = activeMidi ?: heardMidi
+    var rootMenuOpen by remember { mutableStateOf(false) }
+    var scaleMenuOpen by remember { mutableStateOf(false) }
+
     Collapsible("Scales", summary = "$root ${scale.name}", stateKey = "theory-scales") {
-        LazyRow(horizontalArrangement = Arrangement.spacedBy(6.dp)) {
-            items(Spelling.ROOTS) { r -> FilterChip(selected = root == r, onClick = { root = r }, label = { Text(r) }) }
-        }
-        LazyRow(horizontalArrangement = Arrangement.spacedBy(6.dp)) {
-            items(Scales.ALL) { s -> FilterChip(selected = scaleId == s.id, onClick = { scaleId = s.id }, label = { Text(s.name) }) }
+        Row(
+            modifier = Modifier.fillMaxWidth(),
+            horizontalArrangement = Arrangement.spacedBy(8.dp),
+            verticalAlignment = Alignment.CenterVertically,
+        ) {
+            Box(modifier = Modifier.weight(0.42f)) {
+                OutlinedButton(
+                    onClick = { rootMenuOpen = true },
+                    modifier = Modifier.fillMaxWidth(),
+                    contentPadding = PaddingValues(horizontal = 12.dp, vertical = 8.dp),
+                ) {
+                    Text("Root: $root", modifier = Modifier.weight(1f), maxLines = 1)
+                    Icon(Icons.Filled.ArrowDropDown, contentDescription = null)
+                }
+                DropdownMenu(expanded = rootMenuOpen, onDismissRequest = { rootMenuOpen = false }) {
+                    Spelling.ROOTS.forEach { r ->
+                        DropdownMenuItem(
+                            text = { Text(r) },
+                            onClick = {
+                                root = r
+                                rootMenuOpen = false
+                            },
+                        )
+                    }
+                }
+            }
+            Box(modifier = Modifier.weight(0.58f)) {
+                OutlinedButton(
+                    onClick = { scaleMenuOpen = true },
+                    modifier = Modifier.fillMaxWidth(),
+                    contentPadding = PaddingValues(horizontal = 12.dp, vertical = 8.dp),
+                ) {
+                    Text(scale.name, modifier = Modifier.weight(1f), maxLines = 1)
+                    Icon(Icons.Filled.ArrowDropDown, contentDescription = null)
+                }
+                DropdownMenu(expanded = scaleMenuOpen, onDismissRequest = { scaleMenuOpen = false }) {
+                    Scales.ALL.forEach { s ->
+                        DropdownMenuItem(
+                            text = { Text(s.name) },
+                            onClick = {
+                                scaleId = s.id
+                                scaleMenuOpen = false
+                            },
+                        )
+                    }
+                }
+            }
         }
         Text("$root ${scale.name}: ${scale.blurb}.", style = MaterialTheme.typography.bodyMedium)
 
         // the notes, as a row that doubles as the practice track
         val run = practice?.targets
+        val shown = run ?: Scales.run(rootPc, scale, both)
+        val fallbackStep = if (activeStepIndex == -1 && displayMidi != null) {
+            val exactIdx = scaleRunMidis.indexOf(displayMidi)
+            if (exactIdx >= 0) exactIdx else shown.indexOfFirst { it == Math.floorMod(displayMidi, 12) }
+        } else -1
         FlowRow(horizontalArrangement = Arrangement.spacedBy(6.dp), verticalArrangement = Arrangement.spacedBy(6.dp)) {
-            val shown = run ?: Scales.run(rootPc, scale, both)
             shown.forEachIndexed { i, pc ->
                 val done = practice != null && i < progress
                 val next = practice != null && i == progress
+                val isPlayingStep = i == activeStepIndex || i == fallbackStep
                 Surface(
                     shape = RoundedCornerShape(10.dp),
-                    color = when { done -> MaterialTheme.studio.good.copy(alpha = 0.35f); next -> MaterialTheme.colorScheme.primary; pc == rootPc -> MaterialTheme.colorScheme.primaryContainer; else -> MaterialTheme.colorScheme.surfaceContainerHigh },
+                    color = when {
+                        isPlayingStep -> MaterialTheme.colorScheme.tertiary
+                        next -> MaterialTheme.colorScheme.primary
+                        done -> MaterialTheme.studio.good.copy(alpha = 0.35f)
+                        pc == rootPc -> MaterialTheme.colorScheme.primaryContainer
+                        else -> MaterialTheme.colorScheme.surfaceContainerHigh
+                    },
                 ) {
                     Text(
                         nameOf[pc] ?: Spelling.name(pc, false), style = MaterialTheme.typography.titleSmall, fontWeight = FontWeight.Bold,
-                        color = if (next) MaterialTheme.colorScheme.onPrimary else MaterialTheme.colorScheme.onSurface,
-                        modifier = Modifier.clickable { scope.launch { SoundPreview.playEvents(TheoryPlayback.run(listOf(60 + Math.floorMod(pc - 60, 12)), 0.9), previewSound(settings.keySound)) } }.padding(horizontal = 12.dp, vertical = 8.dp),
+                        color = when {
+                            isPlayingStep -> MaterialTheme.colorScheme.onTertiary
+                            next -> MaterialTheme.colorScheme.onPrimary
+                            else -> MaterialTheme.colorScheme.onSurface
+                        },
+                        modifier = Modifier.clickable {
+                            val baseLow = if (onPiano) 60 else guitarLow
+                            val targetMidi = scaleRunMidis.getOrElse(i) { baseLow + Math.floorMod(pc - baseLow, 12) }
+                            playNotes(listOf(targetMidi), noteSec = 0.6, startStep = i)
+                        }.padding(horizontal = 12.dp, vertical = 8.dp),
                     )
                 }
             }
@@ -539,9 +788,27 @@ private fun ScalesCard() {
         val p = practice
         if (p == null) {
             Row(horizontalArrangement = Arrangement.spacedBy(8.dp), verticalAlignment = Alignment.CenterVertically) {
-                Button(onClick = ::beginPractice, enabled = !recording) { Icon(Icons.Filled.Hearing, null, Modifier.size(18.dp)); Spacer(Modifier.size(6.dp)); Text("Practice: listen to me") }
-                OutlinedButton(onClick = { scope.launch { SoundPreview.playEvents(TheoryPlayback.run(Scales.runMidis(rootPc, scale, 60, both)), previewSound(settings.keySound)) } }) {
-                    Icon(Icons.Filled.PlayArrow, null, Modifier.size(18.dp)); Spacer(Modifier.size(4.dp)); Text("Hear it")
+                Button(
+                    onClick = ::beginPractice,
+                    enabled = !recording,
+                    modifier = Modifier.weight(1f, fill = false),
+                    contentPadding = PaddingValues(horizontal = 14.dp, vertical = 8.dp),
+                ) {
+                    Icon(Icons.Filled.Hearing, null, Modifier.size(18.dp))
+                    Spacer(Modifier.size(6.dp))
+                    Text("Practice: listen to me", maxLines = 1, overflow = androidx.compose.ui.text.style.TextOverflow.Ellipsis)
+                }
+                OutlinedButton(
+                    onClick = {
+                        if (playingMidis.size > 1) stopPreview()
+                        else playNotes(scaleRunMidis, noteSec = 0.4, startStep = 0)
+                    },
+                    contentPadding = PaddingValues(horizontal = 14.dp, vertical = 8.dp),
+                ) {
+                    val isPlayingRun = playingMidis.size > 1
+                    Icon(if (isPlayingRun) Icons.Filled.Stop else Icons.Filled.PlayArrow, null, Modifier.size(18.dp))
+                    Spacer(Modifier.size(4.dp))
+                    Text(if (isPlayingRun) "Stop" else "Hear it", maxLines = 1, softWrap = false)
                 }
             }
             FilterChip(selected = both, onClick = { both = !both }, label = { Text("Up and back down") })
@@ -571,10 +838,15 @@ private fun ScalesCard() {
             FilterChip(selected = !onPiano, onClick = { onPiano = false }, label = { Text("Guitar") })
             FilterChip(selected = onPiano, onClick = { onPiano = true }, label = { Text("Piano") })
         }
-        if (onPiano) PianoDiagram(rootPc, pcs.toSet(), nameOf) { midi -> scope.launch { SoundPreview.playEvents(TheoryPlayback.run(listOf(midi), 0.9), previewSound(settings.keySound)) } }
-        else {
+        if (onPiano) {
+            PianoDiagram(rootPc, pcs.toSet(), nameOf, activeMidi = displayMidi) { midi ->
+                playNotes(listOf(midi), noteSec = 0.6, startStep = -1)
+            }
+        } else {
             Text(tuning.summary + if (tuning.name.isNotBlank()) "  (${tuning.name})" else "", style = MaterialTheme.typography.labelMedium, color = MaterialTheme.colorScheme.onSurfaceVariant)
-            Fretboard(rootPc, scale, tuning.notes, nameOf) { midi -> scope.launch { SoundPreview.playEvents(TheoryPlayback.run(listOf(midi), 0.9), previewSound(settings.keySound)) } }
+            Fretboard(rootPc, scale, tuning.notes, nameOf, activeMidi = displayMidi) { midi ->
+                playNotes(listOf(midi), noteSec = 0.6, startStep = -1)
+            }
         }
         Hint("Tap a note to hear it. The root is filled in; the other scale notes are outlined.")
     }
@@ -582,7 +854,14 @@ private fun ScalesCard() {
 
 /** A guitar neck lying flat (the high string on top), with a dot wherever the scale has a note. */
 @Composable
-private fun Fretboard(rootPc: Int, scale: com.naryzach.pocketstudio.music.ScaleDef, tuning: List<Int>, nameOf: Map<Int, String>, onNote: (Int) -> Unit) {
+private fun Fretboard(
+    rootPc: Int,
+    scale: com.naryzach.pocketstudio.music.ScaleDef,
+    tuning: List<Int>,
+    nameOf: Map<Int, String>,
+    activeMidi: Int? = null,
+    onNote: (Int) -> Unit,
+) {
     val frets = 12
     val strings = tuning.size
     val measurer = rememberTextMeasurer()
@@ -624,11 +903,23 @@ private fun Fretboard(rootPc: Int, scale: com.naryzach.pocketstudio.music.ScaleD
             drawText(open, topLeft = Offset(2.dp.toPx(), y - open.size.height / 2f))
             for (fret in notes[string]) {
                 val x = nutW + fret * cellW + cellW / 2f - (if (fret == 0) cellW / 2f - 2.dp.toPx() else 0f)
-                val pc = Math.floorMod(tuning[string] + fret, 12)
+                val midi = tuning[string] + fret
+                val pc = Math.floorMod(midi, 12)
                 val isRoot = pc == rootPc
+                val isLit = activeMidi != null && midi == activeMidi
                 val r = 11.dp.toPx()
-                if (isRoot) drawCircle(scheme.primary, r, Offset(x, y)) else drawCircle(scheme.primary, r, Offset(x, y), style = Stroke(1.5.dp.toPx())).also { drawCircle(scheme.surface, r - 1.5.dp.toPx(), Offset(x, y)) }
-                val label = measurer.measure(nameOf[pc] ?: Spelling.name(pc, false), TextStyle(fontSize = 9.sp, fontWeight = FontWeight.Bold, color = if (isRoot) scheme.onPrimary else scheme.onSurface))
+                if (isLit) {
+                    drawCircle(scheme.tertiary.copy(alpha = 0.35f), 14.dp.toPx(), Offset(x, y))
+                    drawCircle(scheme.tertiary, r, Offset(x, y))
+                } else if (isRoot) {
+                    drawCircle(scheme.primary, r, Offset(x, y))
+                } else {
+                    drawCircle(scheme.primary, r, Offset(x, y), style = Stroke(1.5.dp.toPx())).also { drawCircle(scheme.surface, r - 1.5.dp.toPx(), Offset(x, y)) }
+                }
+                val label = measurer.measure(
+                    nameOf[pc] ?: Spelling.name(pc, false),
+                    TextStyle(fontSize = 9.sp, fontWeight = FontWeight.Bold, color = when { isLit -> scheme.onTertiary; isRoot -> scheme.onPrimary; else -> scheme.onSurface }),
+                )
                 drawText(label, topLeft = Offset(x - label.size.width / 2f, y - label.size.height / 2f))
             }
         }
@@ -637,10 +928,17 @@ private fun Fretboard(rootPc: Int, scale: com.naryzach.pocketstudio.music.ScaleD
 
 /** Two octaves of piano keys with the notes of the scale marked. */
 @Composable
-private fun PianoDiagram(rootPc: Int, scale: Set<Int>, nameOf: Map<Int, String>, onNote: (Int) -> Unit) {
+private fun PianoDiagram(
+    rootPc: Int,
+    scale: Set<Int>,
+    nameOf: Map<Int, String>,
+    activeMidi: Int? = null,
+    onNote: (Int) -> Unit,
+) {
     val measurer = rememberTextMeasurer()
     val scheme = MaterialTheme.colorScheme
     val tap by androidx.compose.runtime.rememberUpdatedState(onNote)
+    val targetPianoMidi = activeMidi?.let { if (it in 60..83) it else 60 + Math.floorMod(it, 12) }
     Canvas(
         Modifier.fillMaxWidth().height(120.dp).pointerInput(Unit) {
             detectTapGestures { p ->
@@ -654,19 +952,53 @@ private fun PianoDiagram(rootPc: Int, scale: Set<Int>, nameOf: Map<Int, String>,
             val pc = Math.floorMod(midi, 12)
             val x = geo.whiteLeft(i)
             val lit = pc in scale
-            drawRect(if (pc == rootPc) scheme.primary else if (lit) scheme.primaryContainer else Color(0xFFFAF8F2), Offset(x + 0.5f, 0f), Size(geo.keyWidth - 1f, size.height))
+            val isPlaying = targetPianoMidi == midi
+            drawRect(
+                when {
+                    isPlaying -> scheme.tertiary
+                    pc == rootPc -> scheme.primary
+                    lit -> scheme.primaryContainer
+                    else -> Color(0xFFFAF8F2)
+                },
+                Offset(x + 0.5f, 0f),
+                Size(geo.keyWidth - 1f, size.height),
+            )
             drawLine(Color(0xFF9A9A94), Offset(x, 0f), Offset(x, size.height), 1.dp.toPx())
             if (lit) {
-                val t = measurer.measure(nameOf[pc] ?: "", TextStyle(fontSize = 11.sp, fontWeight = FontWeight.Bold, color = if (pc == rootPc) scheme.onPrimary else Color(0xFF1C1C1E)))
+                val t = measurer.measure(
+                    nameOf[pc] ?: "",
+                    TextStyle(
+                        fontSize = 11.sp,
+                        fontWeight = FontWeight.Bold,
+                        color = when {
+                            isPlaying -> scheme.onTertiary
+                            pc == rootPc -> scheme.onPrimary
+                            else -> Color(0xFF1C1C1E)
+                        },
+                    ),
+                )
                 drawText(t, topLeft = Offset(x + (geo.keyWidth - t.size.width) / 2, size.height - t.size.height - 6.dp.toPx()))
             }
         }
         for (b in geo.blacks) {
             val pc = Math.floorMod(b.midi, 12)
             val lit = pc in scale
-            drawRect(if (pc == rootPc) scheme.primary else if (lit) scheme.primary.copy(alpha = 0.65f) else Color(0xFF1C1C1E), Offset(b.centerX - geo.blackWidth / 2, 0f), Size(geo.blackWidth, geo.blackHeight))
+            val isPlaying = targetPianoMidi == b.midi
+            drawRect(
+                when {
+                    isPlaying -> scheme.tertiary
+                    pc == rootPc -> scheme.primary
+                    lit -> scheme.primary.copy(alpha = 0.65f)
+                    else -> Color(0xFF1C1C1E)
+                },
+                Offset(b.centerX - geo.blackWidth / 2, 0f),
+                Size(geo.blackWidth, geo.blackHeight),
+            )
             if (lit) {
-                val t = measurer.measure(nameOf[pc] ?: "", TextStyle(fontSize = 9.sp, fontWeight = FontWeight.Bold, color = Color.White))
+                val t = measurer.measure(
+                    nameOf[pc] ?: "",
+                    TextStyle(fontSize = 9.sp, fontWeight = FontWeight.Bold, color = if (isPlaying) scheme.onTertiary else Color.White),
+                )
                 drawText(t, topLeft = Offset(b.centerX - t.size.width / 2f, geo.blackHeight - t.size.height - 4.dp.toPx()))
             }
         }

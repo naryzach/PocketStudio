@@ -89,6 +89,92 @@ class SongBuilderTest {
         assertTrue(SongLogic.trimEnd(clip(from = 2_000), 100, 10_000).srcEndMs >= 2_000 + SongLogic.MIN_CLIP_MS)
     }
 
+    @Test
+    fun insertingSilenceShiftsClipsAndSplitsSpanningClips() {
+        val c1 = clip(start = 0, from = 0, to = 4_000, id = "c1")
+        val c2 = clip(start = 6_000, from = 0, to = 5_000, id = "c2")
+        val durations = mapOf("take" to 10_000L)
+
+        // Insert 2_000 ms of silence at 2_000 ms
+        val changed = SongLogic.insertSilence(listOf(c1, c2), atMs = 2_000, durationMs = 2_000, durations = durations) { "split2" }
+
+        // c1 spanned 2_000 ms: first piece stays at 0..2_000, second piece is shifted from 2_000 to 4_000
+        val p1 = changed.firstOrNull { it.id == "c1" }
+        assertNotNull(p1)
+        assertEquals(0L, p1!!.startMs)
+        assertEquals(2_000L, p1.srcEndMs)
+
+        val p2 = changed.firstOrNull { it.id == "split2" }
+        assertNotNull(p2)
+        assertEquals(4_000L, p2!!.startMs)
+        assertEquals(2_000L, p2.srcStartMs)
+        assertEquals(4_000L, p2.srcEndMs)
+
+        // c2 was at 6_000 ms (after 2_000 ms), so it shifted by +2_000 to 8_000 ms
+        val p3 = changed.firstOrNull { it.id == "c2" }
+        assertNotNull(p3)
+        assertEquals(8_000L, p3!!.startMs)
+    }
+
+    @Test
+    fun barAndBeatFormattingMatchesMusicalTime() {
+        // 120 bpm: 2000 ms per bar, 500 ms per beat
+        assertEquals("1.1", SongLogic.formatBarBeat(0L, 120))
+        assertEquals("1.1", SongLogic.formatBarBeat(499L, 120))
+        assertEquals("1.2", SongLogic.formatBarBeat(500L, 120))
+        assertEquals("1.4", SongLogic.formatBarBeat(1500L, 120))
+        assertEquals("2.1", SongLogic.formatBarBeat(2000L, 120))
+        assertEquals("4.3", SongLogic.formatBarBeat(7000L, 120))
+        assertEquals("1.1", SongLogic.formatBarBeat(-100L, 120))
+
+        assertEquals("0 bars", SongLogic.formatTotalBars(0L, 120))
+        assertEquals("1 bar", SongLogic.formatTotalBars(1000L, 120))
+        assertEquals("1 bar", SongLogic.formatTotalBars(2000L, 120))
+        assertEquals("2 bars", SongLogic.formatTotalBars(2001L, 120))
+        assertEquals("32 bars", SongLogic.formatTotalBars(64000L, 120))
+    }
+
+    @Test
+    fun insertingSilenceWorksWithMissingOrZeroTakeDuration() {
+        // clip plays to end of take (srcEndMs = 0), and duration not known in map
+        val c = clip(start = 0, from = 0, to = 0, id = "c_unbounded")
+        val changed = SongLogic.insertSilence(listOf(c), atMs = 3_000, durationMs = 5_000, durations = emptyMap()) { "p2" }
+
+        val p1 = changed.firstOrNull { it.id == "c_unbounded" }
+        assertNotNull(p1)
+        assertEquals(0L, p1!!.startMs)
+        assertEquals(3_000L, p1.srcEndMs)
+
+        val p2 = changed.firstOrNull { it.id == "p2" }
+        assertNotNull(p2)
+        assertEquals(8_000L, p2!!.startMs)
+        assertEquals(3_000L, p2.srcStartMs)
+        assertEquals(0L, p2.srcEndMs)
+    }
+
+    @Test
+    fun segmentSnappingSnapsToNearbySegmentEnds() {
+        val c1 = clip(start = 0, from = 0, to = 4_000, id = "c1")
+        val c2 = clip(start = 10_000, from = 0, to = 6_000, id = "c2")
+        val durations = mapOf("take" to 10_000L)
+        val ends = SongLogic.segmentEndPoints(listOf(c1, c2), durations)
+
+        // c1 ends at 4_000, c2 ends at 16_000; ends also includes 0L
+        assertEquals(listOf(0L, 4_000L, 16_000L), ends)
+
+        // Near 4_000 within threshold (e.g. 4_200) -> snaps to 4_000
+        assertEquals(4_000L, SongLogic.snap(4_200L, 120, Snap.SEGMENT, ends, thresholdMs = 1_000L))
+        assertEquals(4_000L, SongLogic.snap(3_800L, 120, Snap.SEGMENT, ends, thresholdMs = 1_000L))
+
+        // Outside threshold (e.g. 7_100 ms) -> falls back to beat snap (7_000 at 120 bpm, 500ms beat)
+        assertEquals(7_000L, SongLogic.snap(7_100L, 120, Snap.SEGMENT, ends, thresholdMs = 1_000L))
+
+        // Snap to target segment end directly (e.g. for button in clip panel)
+        val c3 = clip(start = 8_000, id = "c3")
+        val target = SongLogic.findTargetSegmentEnd(c3, listOf(c1, c2, c3), durations)
+        assertEquals(4_000L, target)
+    }
+
     // ---- the mixer plays only the part of a file a clip asks for -----------------------------------------------
 
     private fun twoToneFile(dir: File): File {

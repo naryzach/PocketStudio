@@ -4,6 +4,7 @@ package com.naryzach.pocketstudio.ui.chords
 
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.Arrangement
+import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.ExperimentalLayoutApi
 import androidx.compose.foundation.layout.FlowRow
@@ -19,11 +20,12 @@ import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.filled.Add
+import androidx.compose.material.icons.filled.ArrowDropDown
 import androidx.compose.material3.AlertDialog
+import androidx.compose.material3.DropdownMenu
+import androidx.compose.material3.DropdownMenuItem
 import androidx.compose.material3.ExperimentalMaterial3Api
-import androidx.compose.material3.FilterChip
 import androidx.compose.material3.Icon
-import androidx.compose.material3.IconButton
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.OutlinedButton
 import androidx.compose.material3.Scaffold
@@ -32,6 +34,7 @@ import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
 import androidx.compose.material3.TopAppBar
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
@@ -41,6 +44,7 @@ import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.text.font.FontWeight
+import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import com.naryzach.pocketstudio.data.Voicing
@@ -63,15 +67,30 @@ fun ChordsScreen() {
     val container = rememberContainer()
     val book = container.chords
     val custom by book.custom.collectAsStateWithLifecycle()
+    val requestedChord by container.requestedChord.collectAsStateWithLifecycle()
     val scope = rememberCoroutineScope()
     var root by rememberSaveable { mutableStateOf("C") }
     var quality by rememberSaveable { mutableStateOf("") }
+    var rootMenu by remember { mutableStateOf(false) }
+    var qualityMenu by remember { mutableStateOf(false) }
     val name = root + quality
     val voicings = remember(name, custom) { book.voicings(name) }
     val notes = remember(name) { ChordTheory.notes(name) }
     var designing by remember { mutableStateOf<DesignTarget?>(null) }
     val scroll = rememberScrollState()
     var looking by remember { mutableStateOf<Voicing?>(null) }
+
+    LaunchedEffect(requestedChord) {
+        val chord = requestedChord ?: return@LaunchedEffect
+        container.requestedChord.value = null
+        com.naryzach.pocketstudio.music.Chords.parseChord(chord)?.let { p ->
+            root = ChordTheory.ROOTS[p.root]
+            quality = com.naryzach.pocketstudio.music.ChordShapes.canonicalQuality(p.quality)
+            scroll.animateScrollTo(0)
+        }
+    }
+
+    val currentQualityLabel = ChordTheory.QUALITIES.firstOrNull { it.symbol == quality }?.label ?: "Major"
 
     Scaffold(
         topBar = {
@@ -85,11 +104,57 @@ fun ChordsScreen() {
             Modifier.padding(padding).fillMaxSize().verticalScroll(scroll).padding(vertical = 6.dp),
             verticalArrangement = Arrangement.spacedBy(10.dp),
         ) {
-            LazyRow(contentPadding = androidx.compose.foundation.layout.PaddingValues(horizontal = 16.dp), horizontalArrangement = Arrangement.spacedBy(6.dp)) {
-                items(ChordTheory.ROOTS) { r -> FilterChip(selected = root == r, onClick = { root = r }, label = { Text(r) }) }
-            }
-            LazyRow(contentPadding = androidx.compose.foundation.layout.PaddingValues(horizontal = 16.dp), horizontalArrangement = Arrangement.spacedBy(6.dp)) {
-                items(ChordTheory.QUALITIES) { q -> FilterChip(selected = quality == q.symbol, onClick = { quality = q.symbol }, label = { Text(q.label) }) }
+            Row(
+                Modifier.fillMaxWidth().padding(horizontal = 16.dp),
+                horizontalArrangement = Arrangement.spacedBy(10.dp),
+                verticalAlignment = Alignment.CenterVertically,
+            ) {
+                Box(Modifier.weight(1f)) {
+                    Surface(
+                        Modifier.fillMaxWidth().clickable { rootMenu = true },
+                        shape = RoundedCornerShape(12.dp),
+                        color = MaterialTheme.colorScheme.surfaceContainerLow,
+                    ) {
+                        Row(Modifier.padding(horizontal = 14.dp, vertical = 8.dp), verticalAlignment = Alignment.CenterVertically) {
+                            Column(Modifier.weight(1f)) {
+                                Text("Root", style = MaterialTheme.typography.labelSmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
+                                Text(root, style = MaterialTheme.typography.titleMedium, fontWeight = FontWeight.Bold)
+                            }
+                            Icon(Icons.Filled.ArrowDropDown, "Choose root note")
+                        }
+                    }
+                    DropdownMenu(expanded = rootMenu, onDismissRequest = { rootMenu = false }) {
+                        ChordTheory.ROOTS.forEach { r ->
+                            DropdownMenuItem(
+                                text = { Text(r, fontWeight = if (r == root) FontWeight.Bold else FontWeight.Normal) },
+                                onClick = { root = r; rootMenu = false },
+                            )
+                        }
+                    }
+                }
+                Box(Modifier.weight(1.4f)) {
+                    Surface(
+                        Modifier.fillMaxWidth().clickable { qualityMenu = true },
+                        shape = RoundedCornerShape(12.dp),
+                        color = MaterialTheme.colorScheme.surfaceContainerLow,
+                    ) {
+                        Row(Modifier.padding(horizontal = 14.dp, vertical = 8.dp), verticalAlignment = Alignment.CenterVertically) {
+                            Column(Modifier.weight(1f)) {
+                                Text("Type", style = MaterialTheme.typography.labelSmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
+                                Text(currentQualityLabel, style = MaterialTheme.typography.titleMedium, fontWeight = FontWeight.Bold, maxLines = 1, overflow = TextOverflow.Ellipsis)
+                            }
+                            Icon(Icons.Filled.ArrowDropDown, "Choose chord type")
+                        }
+                    }
+                    DropdownMenu(expanded = qualityMenu, onDismissRequest = { qualityMenu = false }) {
+                        ChordTheory.QUALITIES.forEach { q ->
+                            DropdownMenuItem(
+                                text = { Text(q.label, fontWeight = if (q.symbol == quality) FontWeight.Bold else FontWeight.Normal) },
+                                onClick = { quality = q.symbol; qualityMenu = false },
+                            )
+                        }
+                    }
+                }
             }
             Row(Modifier.padding(horizontal = 16.dp), verticalAlignment = Alignment.Bottom, horizontalArrangement = Arrangement.spacedBy(12.dp)) {
                 Text(name, style = MaterialTheme.typography.headlineMedium, fontWeight = FontWeight.Bold, color = MaterialTheme.colorScheme.primary)
@@ -123,14 +188,6 @@ fun ChordsScreen() {
                     }
                 }
             }
-            // listening, the circle of fifths, a progression builder and scales
-            TheorySection(onShowChord = { chord ->
-                com.naryzach.pocketstudio.music.Chords.parseChord(chord)?.let { p ->
-                    root = ChordTheory.ROOTS[p.root]
-                    quality = com.naryzach.pocketstudio.music.ChordShapes.canonicalQuality(p.quality)
-                    scope.launch { scroll.animateScrollTo(0) }
-                }
-            })
         }
     }
 

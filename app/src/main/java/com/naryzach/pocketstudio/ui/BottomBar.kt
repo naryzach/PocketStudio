@@ -16,10 +16,10 @@ import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.material.icons.Icons
-import androidx.compose.material.icons.filled.GraphicEq
 import androidx.compose.material.icons.filled.LibraryMusic
 import androidx.compose.material.icons.filled.Mic
 import androidx.compose.material.icons.filled.MusicNote
+import androidx.compose.material.icons.filled.School
 import androidx.compose.material.icons.filled.Stop
 import androidx.compose.material3.HorizontalDivider
 import androidx.compose.material3.Icon
@@ -47,7 +47,7 @@ enum class Dest(val route: String, val label: String, val icon: ImageVector) {
     SESSIONS("library", "Sessions", Icons.Filled.LibraryMusic),
     TUNER("tuner", "Tuner", TuningFork),
     CHORDS("chords", "Chords", Icons.Filled.MusicNote),
-    STUDIO("studio", "Studio", Icons.Filled.GraphicEq),
+    THEORY("theory", "Theory", Icons.Filled.School),
 }
 
 /** How far the record circle rises above the bar, so the screens know how much room to leave at the bottom. */
@@ -57,7 +57,7 @@ private val BarHeight = 68.dp
 private val CircleSize = 64.dp
 
 /**
- * Sessions, Tuner, a gap, Chords, Studio. The gap is for [RecordButton], which is drawn on top of the screen (not inside this bar) so that
+ * Sessions, Tuner, a gap, Chords, Theory. The gap is for [RecordButton], which is drawn on top of the screen (not inside this bar) so that
  * the whole circle, including the part above the bar, can be tapped.
  */
 @Composable
@@ -70,7 +70,7 @@ fun StudioBottomBar(current: Dest?, onGo: (Dest) -> Unit) {
                 BarItem(Dest.TUNER, current, onGo, Modifier.weight(1f))
                 Spacer(Modifier.width(CircleSize + 20.dp))
                 BarItem(Dest.CHORDS, current, onGo, Modifier.weight(1f))
-                BarItem(Dest.STUDIO, current, onGo, Modifier.weight(1f))
+                BarItem(Dest.THEORY, current, onGo, Modifier.weight(1f))
             }
         }
     }

@@ -141,14 +141,19 @@ fun PianoScreen(ideaId: String, onBack: () -> Unit) {
     val view = LocalView.current
     val activity = LocalContext.current.findActivity()
 
+    // A phone is turned sideways for the keys. A tablet or an unfolded foldable (smallest width 600 dp or more) is left as it is: Android 16
+    // ignores an orientation lock there anyway, and the keys and the drum kit are drawn to fit whatever shape the window is.
+    val turnSideways = LocalConfiguration.current.smallestScreenWidthDp < 600
+    DisposableEffect(turnSideways) {
+        if (turnSideways) activity?.requestedOrientation = ActivityInfo.SCREEN_ORIENTATION_SENSOR_LANDSCAPE
+        onDispose { if (turnSideways) activity?.requestedOrientation = ActivityInfo.SCREEN_ORIENTATION_UNSPECIFIED }
+    }
     DisposableEffect(Unit) {
-        activity?.requestedOrientation = ActivityInfo.SCREEN_ORIENTATION_SENSOR_LANDSCAPE
         view.keepScreenOn = true
         container.player.release() // nothing else should be playing while the keys are
         synth.start()
         vm.prepareBacking()
         onDispose {
-            activity?.requestedOrientation = ActivityInfo.SCREEN_ORIENTATION_UNSPECIFIED
             view.keepScreenOn = false
             vm.leave()
         }
@@ -227,11 +232,14 @@ fun PianoScreen(ideaId: String, onBack: () -> Unit) {
             // the kit is another face for the same instrument: pads instead of keys
             if (drums) Box(Modifier.fillMaxWidth().weight(1f).padding(horizontal = 6.dp, vertical = 6.dp)) {
                 DrumKitView(held, onHit = ::press, onRelease = ::release)
-            } else BoxWithConstraints(Modifier.fillMaxWidth().weight(1f).padding(horizontal = 6.dp, vertical = 6.dp)) {
-                val octaves = KeyboardGeometry.octavesFor(maxWidth.value)
-                val low = KeyboardGeometry.clampLow(lowMidi, octaves)
-                if (low != lowMidi) lowMidi = low
-                Keyboard(low, octaves, held, lit, litColor, onPress = ::press, onRelease = ::release)
+            } else Box(Modifier.fillMaxWidth().weight(1f), contentAlignment = Alignment.BottomCenter) {
+                // on a tall window (a tablet held upright) the keys stay a sensible length, down at the bottom where the hands are
+                BoxWithConstraints(Modifier.fillMaxWidth().heightIn(max = 460.dp).padding(horizontal = 6.dp, vertical = 6.dp)) {
+                    val octaves = KeyboardGeometry.octavesFor(maxWidth.value)
+                    val low = KeyboardGeometry.clampLow(lowMidi, octaves)
+                    if (low != lowMidi) lowMidi = low
+                    Keyboard(low, octaves, held, lit, litColor, onPress = ::press, onRelease = ::release)
+                }
             }
         }
         SnackbarHost(snackbar, Modifier.align(Alignment.BottomCenter).padding(bottom = 12.dp))

@@ -29,8 +29,8 @@ android {
         minSdk = 26
         targetSdk = 36
         // versionCode must go up by at least one for every upload to Google Play; versionName is what people see
-        versionCode = 1
-        versionName = "0.1.0"
+        versionCode = 5
+        versionName = "0.2.0"
 
         testInstrumentationRunner = "androidx.test.runner.AndroidJUnitRunner"
     }
@@ -89,6 +89,17 @@ android {
 
 ksp {
     arg("room.schemaLocation", "$projectDir/schemas")
+}
+
+// If keystore.properties names a key file that is not there (moved or renamed), say so plainly. Android Studio's "Generate Signed App Bundle"
+// brings its own key, and a -PdebugSigned build does not use the file, so those are left alone.
+tasks.matching { it.name == "validateSigningRelease" }.configureEach {
+    doFirst {
+        val named = keystoreProperties.getProperty("storeFile")?.let { rootProject.file(it) }
+        if (named != null && !named.isFile && !signWithDebugKey && !project.hasProperty("android.injected.signing.store.file")) {
+            throw GradleException("keystore.properties says the upload key is $named, but there is no such file. Edit storeFile there to point at your key (see docs/PUBLISHING.md).")
+        }
+    }
 }
 
 dependencies {

@@ -11,21 +11,19 @@ Last checked 2026-10-16. Everything below was verified on this project unless it
 | Toolchain | Gradle 9.6.0, AGP 9.4.1, Kotlin 2.2.10, KSP 2.3.6, Room 2.8.5 (Room 2.6.1 does not work with KSP 2.3: "unexpected jvm signature V") |
 | Release build | R8 shrinking and obfuscation on, resources shrunk. The APK is about 2 MB, the bundle about 5 MB |
 | Native code | One library (`libandroidx.graphics.path.so`, from Compose), already aligned for 16 KB memory pages, which Play requires |
-| Version | `versionCode 1`, `versionName 0.1.0` in `app/build.gradle.kts` |
+| Version | `versionCode 5`, `versionName 0.2.0` in `app/build.gradle.kts` (code 1 / 0.1.0 failed before the target SDK was 36; code 2 / 0.1.1 is the one Play reviewed). Raise the code again for any upload after this one |
 
 ## Signing
 
-The release build is signed with an **upload key** made for this project:
+**The key Play knows is yours.** Version 0.1.1 was uploaded signed with your own key, `..\pocket_studio.jks` (certificate "CN=Ryan Gustafson, ST=Nevada, L=Reno", SHA-256 `76:4D:F0:F5:5B:92:9B:66:28:AB:D0:FE:D7:CD:8C:2E:86:15:1C:0E:07:19:80:84:42:6C:2F:0E:D5:A1:6B:7E`). Every later upload must be signed with that same key, so use it for 0.1.2 and after. The simplest way is Android Studio: **Build > Generate Signed App Bundle** with `pocket_studio.jks`. Keep the file and its passwords somewhere safe; if you enrolled in Play App Signing (the usual choice) Google can reset a lost upload key, but only through a request to Play support.
 
-- keystore: `..\PocketStudio-signing\pocketstudio-upload.jks` (next to this folder, outside the repository), alias `upload`
-- passwords: in `keystore.properties` in this folder. Gradle reads it; git ignores it (`/keystore.properties`, `*.jks`, `*.p12`)
-- certificate SHA-256: `42:F7:EC:72:02:1F:ED:64:52:7B:60:EF:EE:6C:29:A8:84:7E:3F:9B:EE:B4:9C:14:6B:7D:2D:8F:DF:EC:72:0F`
+To build from the command line with that key, copy `keystore.properties.example` to `keystore.properties` (git ignores it), fill in the path, alias and passwords, then run `gradlew bundleRelease`. Gradle reads the file; if it names a key file that does not exist it stops with a message saying so.
 
-**Back up both files** (the `.jks` and `keystore.properties`) somewhere safe, such as a password manager's file storage. When you create the app in Play Console, choose **Play App Signing** ("let Google manage and protect your app signing key"). Then this key is only the *upload* key: if you ever lose it, Google can reset it for you. Without Play App Signing, losing the key would mean you could never update the app.
+**A second key exists but was never used.** While getting ready for signing I also made an upload key, `PocketStudio-signing\pocketstudio-upload.jks` (certificate "CN=Pocket Studio upload key", SHA-256 `42:F7:EC:72:02:1F:ED:64:52:7B:60:EF:EE:6C:29:A8:84:7E:3F:9B:EE:B4:9C:14:6B:7D:2D:8F:DF:EC:72:0F`). Play has never seen it, so a bundle signed with it would be refused. It is only useful if you ever ask Play to reset your upload key and want a fresh one; otherwise delete it.
 
-Without `keystore.properties` the release build still works and is signed with the debug key, which is fine for installing on your own phone but is **not** accepted by Play.
+Without a `keystore.properties` the release build still works and is signed with the debug key, which is fine for installing on your own phone but is **not** accepted by Play.
 
-**Your own phone.** The copy of Pocket Studio you installed from earlier APKs is signed with the debug key. Android will not let an APK signed with the upload key replace it, and uninstalling first would delete your recordings. So for your own phone build with the debug key:
+**Your own phone.** The copy of Pocket Studio you installed from earlier APKs is signed with the debug key. Android will not let an APK signed with a different key replace it, and uninstalling first would delete your recordings. So for your own phone build with the debug key:
 
 ```
 .\gradlew.bat assembleRelease -PdebugSigned
@@ -36,7 +34,7 @@ That is the same shrunk release build, signed so that it updates the installed a
 ## Building
 
 ```
-.\gradlew.bat bundleRelease                    # the file to upload: app\build\outputs\bundle\release\app-release.aab
+.\gradlew.bat bundleRelease                    # the file to upload (needs your key in keystore.properties): app\build\outputs\bundle\release\app-release.aab
 .\gradlew.bat assembleRelease -PdebugSigned    # an APK for your own phone: app\build\outputs\apk\release\app-release.apk
 ```
 
@@ -52,12 +50,9 @@ python tools\check_release.py app\build\outputs\apk\release\app-release.apk
 ## Play Console checklist
 
 1. **Create the app**: name "Pocket Studio" (check it is free), English (US), App, Free.
-2. **Store listing**: text is ready in `docs/play-listing.md`. Still to make:
-   - app icon, 512 x 512 PNG
-   - feature graphic, 1024 x 500
-   - at least 2 phone screenshots (the long side may be at most twice the short side, so crop a modern tall screenshot, for example to 1080 x 2160). Landscape piano and drum kit screenshots look good
+2. **Store listing**: the text is ready in `docs/play-listing.md`, and the graphics (512 icon, 1024 x 500 feature graphic, eight phone screenshots, all checked against Play's rules) are in `store-assets/`; its README says which file goes where. Tablet screenshots are optional and not made
 3. **App content**:
-   - *Privacy policy*: needed because the app uses the microphone. `docs/PRIVACY.md` is a draft. Put it on a public web page (the repository is private) and fill in the contact line
+   - *Privacy policy*: Published at `https://naryzach.github.io/privacy/pocketstudio.html` (hosted on GitHub Pages, satisfies Play Console requirements for `RECORD_AUDIO` and data safety).
    - *Ads*: none. *App access*: everything works with no login. *Target audience*: not aimed at children
    - *Content rating*: no violence, no user-generated content shared with others, no purchases
    - *Data safety* (to confirm against Play's wording): the app has no account, no analytics, no ads and no third-party SDKs. Recordings and notes stay on the phone. They leave only if you set up a backup to *your own* NAS or cloud folder, which you start and choose. My reading is "no data collected, no data shared"; check Google's definitions when you fill the form in
@@ -69,12 +64,20 @@ python tools\check_release.py app\build\outputs\apk\release\app-release.apk
 4. **Test before production**. Start with *Internal testing* (up to 100 testers, no review wait). If your developer account is a **personal account created after 13 November 2023**, Play will not unlock Production until a *Closed test* has had at least **12 testers opted in for 14 days in a row**. Organization accounts are exempt
 5. **Release**: Production, with a staged rollout (for example 20%) for the first version.
 
+## Play Console's edge-to-edge and large-screen notes (on release 2, 0.1.1)
+
+Play listed three recommendations. None blocks a release; here is what each was and what was done in 0.2.0.
+
+- **"Edge-to-edge may not display for all users"**: a general notice for apps targeting Android 15 or later. The app already calls `enableEdgeToEdge()` and every screen takes its insets (`Scaffold`, or `safeDrawing` padding on the piano). Checked on an emulator with three-button navigation on every main screen, and the landscape piano beside the side navigation bar: nothing sits under a system bar
+- **"Uses deprecated APIs or parameters for edge-to-edge"**: two causes. (1) The app's own theme set `android:statusBarColor` and `android:navigationBarColor`, which Android 15 deprecates: removed (`enableEdgeToEdge()` makes the bars see-through anyway). (2) `androidx.activity`'s `enableEdgeToEdge()` helper itself calls `Window.setStatusBarColor` and `setNavigationBarColor`, only on phones older than Android 15. Even the newest version (1.13.0) still contains those calls, so upgrading does not remove them, and Play may keep listing them. They are the library's own version-checked code, not a problem to fix
+- **"Remove resizability and orientation restrictions"**: the piano turned the phone sideways with `requestedOrientation`. From Android 16 that is ignored on large screens anyway, so it is now only requested on phones (smallest width under 600 dp); a tablet or an unfolded foldable keeps whatever orientation it is in. The piano keys are capped at 460 dp tall so they stay sensible on a tall window, and the kit scales to fit. Checked on a 800 dp-wide tablet emulator in portrait and landscape. The app declares no `screenOrientation` and no `resizeableActivity` in the manifest, and handles window changes itself (`configChanges`), so it is resizable
+
 ## Things I decided or noticed
 
 - **Certificate pinning for self-signed NAS certificates** (`data/backup/PinnedTls.kt`). Lint and Play's scanner dislike custom trust managers. Both are written to be safe: the normal one asks Android's own checker first and only adds the one certificate you approved; the "look at the certificate" one trusts nothing and refuses the connection after reading the fingerprint (so no password or data crosses it). `PinnedTlsTest` covers both
 - **Plain HTTP is allowed** (`usesCleartextTraffic="true"`) because many home NAS boxes only offer `http://` on the local network. Play does not forbid it. If you would rather only allow HTTPS, remove that attribute and the Backup screen will need to refuse `http://` addresses
 - **Backups through Android are off** (`allowBackup="false"` with empty `data_extraction_rules.xml`): recordings are large and the settings hold the NAS password. The app has its own backup instead
-- `versionName` is still `0.1.0`; you may prefer `1.0.0` for the first public release
+- `versionName` is `0.1.1`; you may prefer `1.0.0` for the first public release
 - Dependencies are a year or so behind (Compose BOM 2024.12.01 and others; lint lists them). They work and are not required for Play, but plan an update pass
 - `gradle.properties` carries the AGP 9 compatibility switches the upgrade added (`android.newDsl=false`, `android.builtInKotlin=false`, and so on). They keep the old build style working and are scheduled for removal in AGP 10, so the build files will need a tidy then
 - The target-SDK rule moves every year: next time expect to need API 37

@@ -227,23 +227,23 @@ fun MixCard(
                     )
                 }
             }
-            if (notations.isNotEmpty()) {
-                FlowRow(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-                    notations.forEach { kind ->
-                        FilterChip(
-                            selected = notation == kind, onClick = { onNotation(if (notation == kind) NotationKind.OFF else kind) },
-                            colors = FilterChipDefaults.filterChipColors(selectedContainerColor = MaterialTheme.colorScheme.primaryContainer, selectedLabelColor = MaterialTheme.colorScheme.onPrimaryContainer, selectedLeadingIconColor = MaterialTheme.colorScheme.onPrimaryContainer),
-                            label = { Text(if (kind == NotationKind.SCORE) "Play the sheet music too" else "Play the tab too") },
-                            leadingIcon = { Icon(Icons.Filled.MusicNote, null, Modifier.size(18.dp)) },
-                        )
-                    }
-                }
-            }
             TextButton(onClick = { more = !more }, contentPadding = PaddingValues(horizontal = 4.dp, vertical = 0.dp)) {
                 Text(if (more) "Fewer options" else "Mix options")
                 Icon(if (more) Icons.Filled.ExpandLess else Icons.Filled.ExpandMore, null, Modifier.size(18.dp))
             }
             if (more) {
+                if (notations.isNotEmpty()) {
+                    FlowRow(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                        notations.forEach { kind ->
+                            FilterChip(
+                                selected = notation == kind, onClick = { onNotation(if (notation == kind) NotationKind.OFF else kind) },
+                                colors = FilterChipDefaults.filterChipColors(selectedContainerColor = MaterialTheme.colorScheme.primaryContainer, selectedLabelColor = MaterialTheme.colorScheme.onPrimaryContainer, selectedLeadingIconColor = MaterialTheme.colorScheme.onPrimaryContainer),
+                                label = { Text(if (kind == NotationKind.SCORE) "Play the sheet music too" else "Play the tab too") },
+                                leadingIcon = { Icon(Icons.Filled.MusicNote, null, Modifier.size(18.dp)) },
+                            )
+                        }
+                    }
+                }
                 OptionSlider("Level", "${master.roundToInt()}%", master, 0f..150f, { master = it }, ::commit, rest = 100f, cling = 4f)
                 OptionSlider("Bass", signed(bass.roundToInt()), bass, -12f..12f, { bass = it }, ::commit, rest = 0f, cling = 0.8f)
                 OptionSlider("Treble", signed(treble.roundToInt()), treble, -12f..12f, { treble = it }, ::commit, rest = 0f, cling = 0.8f)

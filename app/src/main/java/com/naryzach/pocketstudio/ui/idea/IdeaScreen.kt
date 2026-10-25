@@ -364,7 +364,7 @@ private fun TakesTab(
                     colors = ButtonDefaults.buttonColors(containerColor = MaterialTheme.studio.record, contentColor = MaterialTheme.studio.onRecord),
                 ) { Icon(Icons.Filled.Mic, null); Spacer(Modifier.width(8.dp)); Text(if (takes.isEmpty()) "Record" else "New take", maxLines = 1) }
                 OutlinedButton(onClick = onImport) { Icon(Icons.Filled.Upload, null); Spacer(Modifier.width(6.dp)); Text("Import") }
-                if (takes.isNotEmpty()) OutlinedButton(onClick = onOpenStudio) { Icon(Icons.Filled.GraphicEq, null); Spacer(Modifier.width(6.dp)); Text("Studio") }
+                OutlinedButton(onClick = onOpenStudio) { Icon(Icons.Filled.GraphicEq, null); Spacer(Modifier.width(6.dp)); Text("Studio") }
             }
         }
         if (takes.isEmpty()) {
@@ -400,7 +400,13 @@ private fun TextTab(value: TextFieldValue?, hint: String, onChange: (TextFieldVa
 
 /** The Tab tab: a button to start one, or the editor. */
 @Composable
-private fun TabTab(doc: TabDoc?, onChange: (TabDoc) -> Unit, onShareText: (String) -> Unit, playhead: TabPosition? = null) {
+private fun TabTab(
+    doc: TabDoc?,
+    onChange: (TabDoc) -> Unit,
+    onShareText: (String) -> Unit,
+    playhead: TabPosition? = null,
+    compactPadding: Boolean = false,
+) {
     if (doc == null) {
         EmptyState(
             title = "No tab yet",
@@ -408,13 +414,13 @@ private fun TabTab(doc: TabDoc?, onChange: (TabDoc) -> Unit, onShareText: (Strin
             action = { Button(onClick = { onChange(TabDoc.blank()) }) { Text("Start a tab") } },
         )
     } else {
-        TabEditor(doc = doc, onChange = onChange, onShareText = onShareText, playhead = playhead)
+        TabEditor(doc = doc, onChange = onChange, onShareText = onShareText, playhead = playhead, compactPadding = compactPadding)
     }
 }
 
 /** The Music tab: guitar tab or piano sheet music, whichever has something in it (guitar when both are empty). */
 @Composable
-private fun MusicTab(
+internal fun MusicTab(
     tabDoc: TabDoc?,
     onTab: (TabDoc) -> Unit,
     onShareTabText: (String) -> Unit,
@@ -425,12 +431,14 @@ private fun MusicTab(
     onPlay: (NotationKind) -> Unit,
     playhead: Pair<Int, Int>?,
     tabPlayhead: TabPosition?,
+    compactPadding: Boolean = false,
 ) {
     var chosen by rememberSaveable { mutableStateOf(-1) }
     val automatic = if (tabDoc != null && !tabDoc.isEmpty) 0 else if (score != null && !score.isEmpty) 1 else 0
     val shown = if (chosen == -1) automatic else chosen
+    val hPad = if (compactPadding) 0.dp else 16.dp
     Column(Modifier.fillMaxSize()) {
-        Row(Modifier.padding(horizontal = 16.dp, vertical = 4.dp), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+        Row(Modifier.padding(horizontal = hPad, vertical = 4.dp), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
             FilterChip(selected = shown == 0, onClick = { chosen = 0 }, label = { Text("Guitar tab") })
             FilterChip(selected = shown == 1, onClick = { chosen = 1 }, label = { Text("Piano") })
             androidx.compose.foundation.layout.Spacer(Modifier.weight(1f))
@@ -446,7 +454,7 @@ private fun MusicTab(
         }
         Box(Modifier.weight(1f).fillMaxWidth()) {
             if (shown == 0) {
-                TabTab(doc = tabDoc, onChange = onTab, onShareText = onShareTabText, playhead = tabPlayhead)
+                TabTab(doc = tabDoc, onChange = onTab, onShareText = onShareTabText, playhead = tabPlayhead, compactPadding = compactPadding)
             } else if (score == null) {
                 EmptyState(
                     title = "No sheet music yet",
@@ -454,7 +462,7 @@ private fun MusicTab(
                     action = { Button(onClick = { onScore(Score.blank()) }) { Text("Start a score") } },
                 )
             } else {
-                ScoreEditor(score = score, onChange = onScore, onShare = onShareScore, modifier = Modifier.fillMaxSize(), playhead = playhead)
+                ScoreEditor(score = score, onChange = onScore, onShare = onShareScore, modifier = Modifier.fillMaxSize(), playhead = playhead, compactPadding = compactPadding)
             }
         }
     }
