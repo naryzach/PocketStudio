@@ -13,6 +13,8 @@ public struct TheoryView: View {
     @State private var heardChordName: String = ""
     @State private var heardNotes: [String] = []
     @State private var isListening: Bool = false
+    @State private var isCircleOpen: Bool = true
+    @State private var isProgressionOpen: Bool = true
 
     private struct ScaleDef {
         let name: String
@@ -137,7 +139,7 @@ public struct TheoryView: View {
 
     // MARK: - 2. Circle of Fifths
     private var circleOfFifthsCard: some View {
-        DisclosureGroup {
+        DisclosureGroup(isExpanded: $isCircleOpen) {
             VStack(spacing: 14) {
                 // Interactive Wheel
                 ZStack {
@@ -240,7 +242,7 @@ public struct TheoryView: View {
 
     // MARK: - 3. Progression Builder
     private var progressionCard: some View {
-        DisclosureGroup {
+        DisclosureGroup(isExpanded: $isProgressionOpen) {
             VStack(spacing: 14) {
                 // Key Selector & Presets
                 HStack {
