@@ -17,7 +17,7 @@ public final class AppState: ObservableObject {
         case tuner
         case record
         case chords
-        case studio
+        case theory
     }
 
     public init() {

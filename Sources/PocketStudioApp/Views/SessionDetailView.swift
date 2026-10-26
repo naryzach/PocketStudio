@@ -60,6 +60,11 @@ public struct SessionDetailView: View {
         .navigationBarTitleDisplayMode(.inline)
         .toolbar {
             ToolbarItem(placement: .navigationBarTrailing) {
+                NavigationLink(destination: StudioView(initialIdeaId: idea?.id)) {
+                    Image(systemName: "slider.horizontal.3")
+                }
+            }
+            ToolbarItem(placement: .navigationBarTrailing) {
                 Button {
                     showDetailsBar.toggle()
                 } label: {
@@ -138,7 +143,17 @@ struct TakesTabView: View {
             .frame(maxWidth: .infinity, maxHeight: .infinity)
         } else {
             List {
-                ForEach(takes) { take in
+                Section {
+                    NavigationLink(destination: StudioView(initialIdeaId: idea.id)) {
+                        Label("Open Studio & Song Builder", systemImage: "slider.horizontal.3")
+                            .font(.subheadline)
+                            .bold()
+                            .foregroundColor(.accentColor)
+                    }
+                }
+
+                Section {
+                    ForEach(takes) { take in
                     VStack(alignment: .leading, spacing: 6) {
                         HStack {
                             Text(take.label.isEmpty ? "Take" : take.label)
@@ -185,6 +200,7 @@ struct TakesTabView: View {
                 }
             }
         }
+    }
     }
 
     private func formatDuration(_ ms: Int64) -> String {

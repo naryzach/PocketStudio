@@ -200,6 +200,24 @@ public final class StudioRepository: @unchecked Sendable {
         save()
     }
 
+    public func upsertCustomChord(_ chord: CustomChord) {
+        lock.lock()
+        if let idx = customChords.firstIndex(where: { $0.id == chord.id }) {
+            customChords[idx] = chord
+        } else {
+            customChords.append(chord)
+        }
+        lock.unlock()
+        save()
+    }
+
+    public func deleteCustomChord(id: String) {
+        lock.lock()
+        customChords.removeAll(where: { $0.id == id })
+        lock.unlock()
+        save()
+    }
+
     public func audioFileURL(fileName: String) -> URL {
         return audioDirectory.appendingPathComponent(fileName)
     }

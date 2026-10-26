@@ -28,9 +28,9 @@ public struct MainTabView: View {
                     NavigationStack {
                         ChordsHomeView()
                     }
-                case .studio:
+                case .theory:
                     NavigationStack {
-                        StudioView()
+                        TheoryView()
                     }
                 }
             }
@@ -93,8 +93,8 @@ public struct MainTabView: View {
                 }
                 .frame(maxWidth: .infinity)
 
-                tabButton(title: "Chords", systemImage: "guitars", tab: .chords)
-                tabButton(title: "Studio", systemImage: "slider.horizontal.3", tab: .studio)
+                tabButton(title: "Chords", systemImage: "music.note", tab: .chords)
+                tabButton(title: "Theory", systemImage: "graduationcap", tab: .theory)
             }
             .frame(height: 80)
         }

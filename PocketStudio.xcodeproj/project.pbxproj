@@ -36,6 +36,7 @@
 		A1000020 /* Tab.swift in Sources */ = {isa = PBXBuildFile; fileRef = B1000020 /* Tab.swift */; };
 		A1000021 /* MidiTake.swift in Sources */ = {isa = PBXBuildFile; fileRef = B1000021 /* MidiTake.swift */; };
 		A1000022 /* StudioRepository.swift in Sources */ = {isa = PBXBuildFile; fileRef = B1000022 /* StudioRepository.swift */; };
+		A1000023 /* TheoryView.swift in Sources */ = {isa = PBXBuildFile; fileRef = B1000023 /* TheoryView.swift */; };
 /* End PBXBuildFile section */
 
 /* Begin PBXFileReference section */
@@ -69,6 +70,7 @@
 		B1000020 /* Tab.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = Notation/Tab.swift; sourceTree = "<group>"; };
 		B1000021 /* MidiTake.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = Notation/MidiTake.swift; sourceTree = "<group>"; };
 		B1000022 /* StudioRepository.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = Storage/StudioRepository.swift; sourceTree = "<group>"; };
+		B1000023 /* TheoryView.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = Views/TheoryView.swift; sourceTree = "<group>"; };
 /* End PBXFileReference section */
 
 /* Begin PBXFrameworksBuildPhase section */
@@ -120,6 +122,7 @@
 				B1000007 /* StudioView.swift */,
 				B1000008 /* TunerHomeView.swift */,
 				B1000009 /* ChordsHomeView.swift */,
+				B1000023 /* TheoryView.swift */,
 				B100000A /* SettingsView.swift */,
 			);
 			name = PocketStudioApp;
@@ -239,6 +242,7 @@
 				A1000020 /* Tab.swift in Sources */,
 				A1000021 /* MidiTake.swift in Sources */,
 				A1000022 /* StudioRepository.swift in Sources */,
+				A1000023 /* TheoryView.swift in Sources */,
 			);
 			runOnlyForDeploymentPostprocessing = 0;
 		};
