@@ -1,49 +1,99 @@
-# Pocket Studio
+# Pocket Studio (iOS / Swift)
 
-A simple pocket studio for song ideas, for Android. Record singing and instruments, write the lyrics, chords, guitar tabs and piano sheet music next to them, layer takes over each other, and back everything up to a NAS or a cloud folder.
+A native Swift & SwiftUI pocket studio for song ideas, multi-track recording, and songwriting on iOS. Record singing and instruments, write lyrics with chords, edit guitar tabs and grand staff sheet music, layer takes on a timeline, synthesize instruments in real time, tune your instruments with YIN pitch detection, and back everything up to a WebDAV NAS.
 
-Kotlin, Jetpack Compose, Room. No account, no network use unless you set up a backup.
+This is a complete Swift rewrite of the original Pocket Studio application, maintaining 100% DSP parity, database and manifest schema compatibility, and acoustic modeling.
 
-## How it is laid out
+---
 
-A bar at the bottom with **Sessions · Tuner · ● Record · Chords · Studio**. The red record circle sits half above the bar. Settings is the gear on the Sessions screen: one scrollable page in sections, with Backup and Trash just above Storage & about. Rarely-used options elsewhere live in sections that start collapsed and say what they hold when closed.
+## Architecture & Layout
 
-- **Playing in the background**: while a take, the mix or the song plays, a notification shows its name and place with Pause / Play and Stop, and keeps the sound going when another app or the lock screen is in front. The first time something plays the app asks (once) for permission to show notifications.
-- **Sessions**: every idea holds its takes, lyrics, notes, tags, tempo and key. Search, favorites, trash with undo. Inside a session the tabs are Takes, Lyrics, Music and Notes; tempo, key and tags sit in a collapsed "Details" bar at the bottom (a small info line shows them under the title) and get out of the way while you type.
-- **Record**: capture only. Big button, level meter, waveform, count-in/click (collapsed), play-along when adding a layer (collapsed), and "Import audio" for a voice memo you already have. Lossless WAV, markers, quick-record shortcut, keeps going with the screen off. A plain recording can be paused and resumed (a recording over layers or a click cannot, as those keep playing). While it runs, a notification shows the clock with Pause / Resume and Stop and save.
-- **Studio**: mixing and editing for a session. Per take: volume in the row, and under the equalizer button its own bass, treble, reverb, pan, speed, loop and timing (the take plays with its own bass, treble and reverb on its own too), trim to a loop with fades, markers. For the mix: play it (with the sheet music or the guitar tab played along, if you want), and a "Mix options" panel with level, bass, treble, reverb, a speed slider that clings to the usual speeds (½×, ¾×, 1×, 1¼×, 1½×, 2×; the pitch is kept) and a loop, then save or share the result. Add a layer, open the piano, and a practice metronome with tap tempo.
-- **Song builder**: the button at the top right of the Studio switches to it, in portrait or landscape. Layers (Vocals, Guitar, ...) are lanes along a timeline of bars and beats. Put a take on a layer at the line (the + on the layer), press and hold a clip and drag it to move it in time or onto another layer, tap it to trim its start and end, cut it at the line, repeat it, change its level; mute a layer or set its level; zoom, snap to bar, beat or free. Play the whole song from the line, save it as a take or share it as M4A or WAV. "Start from my takes" makes a layer for each take.
-- **Piano and drum kit**: opens sideways from the Studio. The sound menu (it scrolls when the screen is short) has four pianos, three synthesizers and a drum kit: a cartoon of a kit seen from above, big and close together like a real one, with the cymbals hanging over the toms and snare (round), the kick drum as a rectangle with its pedal and a clap pad (ten synthesized sounds, any number of fingers; a drum lights up when hit). Everything played is also kept as notes with the take: a pencil next to the take's play button opens them in a piano roll, where notes can be added, moved, lengthened and removed, the timing tidied, the sound changed, the whole take sped up or moved up and down in pitch, and then played again into the take (or into a new one). A piano take played at another speed in the Studio plays its notes again at that speed instead of stretching a recording. The sheets below describe the piano. Three octaves of keys (two on a narrow phone), any number of fingers, a window showing the chord you are holding, and small arrows to move up and down an octave. The header plays the layers underneath and records what you play as a new layer. A small menu picks the sound (four pianos and three synthesizers: warm pad, lead, organ). With Score or Tab chosen, the keys light as the written music plays them: violet for the sheet music, orange for the tab, and a finger on a key is teal (this can be turned off in Settings). It is recorded from the notes themselves, starting on the same sample as the backing, so it lines up exactly.
-- **Tuner**: pitch detection (YIN). An "Any note" switch just names whatever note is played; "Mark tuned strings" (not shown in Any note mode, where there are no strings) turns each string green once it has held in tune, and starts again when you leave or change the tuning. One clean button opens every tuning: guitar (standard, drop D, DADGAD, open tunings, baritone, 7-string...), bass, ukulele, violin family, mandolin, banjo, chromatic, and your own (name, strings, notes). Follows the string you play, or hold one.
-- **Music theory** (under the chords, four closed cards): *What chord is this?* listens and names the chord with the notes it hears; (The cards always play with a piano, even when the drum kit is the chosen sound.) *Circle of fifths* is an interactive wheel (tap a key to see its signature, the chords that belong to it and their Roman numerals, hear them, add them to the builder); *Progression builder* picks a key and builds a progression from ready-made ideas or chord by chord, plays it (looping, at the session tempo), and sends the chords to a session; *Scales* shows twelve scales on a guitar neck (your tuning) or piano, plays them, and listens while you play the scale, ticking each note off in turn.
-- **Chords**: pick a root and kind of chord (19 kinds) to see open shapes, barre shapes and shapes up the neck, with barres drawn. Design your own on a fretboard (it names the chord for you), keep them under "My chords"; they replace the built-in diagram wherever that chord name appears in your lyrics.
-- **Lyrics**: chords written inline as `[Am]`, shown over the words, with transpose, a capo that shows the shapes to play, a capo suggestion and chord diagrams. A Section menu and a Chord menu (main chords of the key or the song, or a list you choose per session) keep the toolbar to one line.
-- **Music**: a six-string guitar tab editor (hammer-ons, pull-offs, slides, bends, export as text), and piano sheet music on a grand staff: tap notes in, chords, sharps/flats/naturals, dotted notes, rests filled in for you, beams, key and time signatures, undo/redo, share as image or PDF. A play button in the corner plays what is written (a piano for the score, a plucked string for the tab) at the session's tempo, and the score lights up as it goes (the tab has a line moving along it).
-- **Backup**: per file, so only new audio is uploaded, to a WebDAV NAS and/or a cloud folder. Restore only adds what is missing.
+The app features a bottom navigation bar: **Sessions · Tuner · ● Record · Chords · Studio**, with the red record circle floating half above the bar.
 
-## Build
+- **Sessions (`SessionsView`)**: Manage song ideas, takes, lyrics, notes, tags, tempo, and musical keys. Search, favorites, and trash with undo. Inside a session, tabs include **Takes**, **Lyrics**, **Music** (Score & Tab), and **Notes**.
+- **Record (`RecordView`)**: Clean capture interface with a large record toggle, live audio waveform visualizer, count-in metronome, and backing layer play-along. Records lossless 16-bit PCM WAV.
+- **Studio & Mixer (`StudioView`)**: Multi-track mixing engine. Per-take volume, RBJ biquad shelving EQ (bass/treble), Freeverb plate reverberation, stereo panning, loop points, and speed control (clinging to ½×, ¾×, 1×, 1¼×, 1½×, 2× while preserving pitch).
+- **Song Builder**: Layer lanes along a timeline of bars and beats. Move clips in time or across layers, trim start/end boundaries, cut clips at playhead, zoom, and snap to Bar, Beat, Segment, or Free.
+- **Synthesizer & Drum Kit**: Real-time physical DSP synthesis (no sample dependencies):
+  - **Acoustic Pianos**: Multi-harmonic decaying acoustic partials (Grand, Bright, Soft).
+  - **Electric Piano**: Frequency Modulation (FM) chime synthesis.
+  - **Plucked Strings**: Karplus-Strong physical modeling algorithm.
+  - **Synths & Organ**: Detuned multi-saw filtered oscillators and drawbar tone-wheel organ.
+  - **Physical Drum Kit**: 10 synthesized kit pieces (Kick drum, snare with noise burst, hi-hats, toms, ride, crash, hand clap).
+- **YIN Pitch Tuner (`TunerHomeView`)**: Real-time autocorrelation pitch detector with parabolic peak refinement. Includes 26 tuning presets (Standard, Drop D, DADGAD, Open tunings, Baritone, 7-string, Bass, Ukulele, Violin, Banjo, Chromatic) and custom string presets.
+- **Chords & Music Theory (`ChordsHomeView`)**:
+  - Chord library covering 19 qualities with 664 playable chord voicings across open and barre forms (`E_FORM`, `A_FORM`, `D_FORM`, `C_FORM`).
+  - Interactive Circle of Fifths wheel with Roman numeral chord resolution.
+  - Chord Progression Builder with instant playback.
+  - Fretboard scale viewer and interactive chord detector.
+- **Music & Tablature**:
+  - Grand staff sheet music editor with automatic beat rest filling, accidental resolution, and MIDI conversion.
+  - 6-string guitar tablature editor supporting hammer-ons, pull-offs, slides, and bends, with ASCII tab export.
+- **Backup & Persistence**:
+  - Atomic manifest-based persistence (`ManifestCodec`) matching the library JSON layout.
+  - Backward compatibility with legacy library backups.
 
-For Google Play (signing, the bundle, the store paperwork) see `docs/PUBLISHING.md`. In short: `gradlew bundleRelease` makes the upload bundle, and `gradlew assembleRelease -PdebugSigned` makes an APK that updates the copy on your own phone.
+---
 
-Needs JDK 21 and the Android SDK (`local.properties` with `sdk.dir`).
+## Directory Structure
 
-    gradlew.bat :app:testDebugUnitTest :app:assembleDebug
-    gradlew.bat :app:assembleRelease -PdebugSigned   # signed with the local debug key, for sideloading on your own phone
-    gradlew.bat :app:bundleRelease                   # signed with the upload key (keystore.properties), for Google Play
+```
+PocketStudio-Swift/
+├── Package.swift                  # Swift Package Manager manifest (PocketStudioKit)
+├── PocketStudio.xcodeproj/        # Native Xcode project for iOS
+├── run_tests.sh                   # Test runner script with CLT macro flags
+├── Sources/
+│   ├── PocketStudioKit/           # Core audio DSP, theory, models, & notation library
+│   │   ├── Audio/                 # WAV I/O, biquad tone filters, Freeverb, mixdown
+│   │   ├── Models/                # Entities, timeline math, manifest codecs
+│   │   ├── Notation/              # Grand staff score, guitar tab, MIDI codec
+│   │   ├── Storage/               # StudioRepository and filesystem persistence
+│   │   ├── Synthesis/             # Physical modeling voices & drum DSP
+│   │   ├── Theory/                # Chords, voicings, tunings, circle of fifths
+│   │   └── Tuner/                 # YIN autocorrelation pitch detector
+│   ├── PocketStudioApp/           # SwiftUI iOS Application
+│   │   ├── AppState.swift         # Observable app state & repository bridge
+│   │   ├── PocketStudioApp.swift  # @main App entry point
+│   │   └── Views/                 # MainTabView, Sessions, Record, Studio, Tuner, Chords
+│   └── PocketStudioTests/         # Standalone CLI test & verification executable
+└── Tests/
+    └── PocketStudioKitTests/      # Swift Testing unit test suites (40 unit tests)
+        ├── ChordLibraryTests.swift
+        ├── ScoreTests.swift
+        ├── SongBuilderTests.swift
+        └── TheoryAndTunerTests.swift
+```
 
-## Backup layout
+---
 
-    <folder>/audio/<take id>.wav
-    <folder>/library/library-<timestamp>.json    (ideas, lyrics, chord sets, tabs, sheet music, markers, tags, mixer settings, your chords)
+## Building and Testing
 
-The library list is written last, so it never points at audio that isn't there. Older backups stay readable: fields added later are optional. Custom tunings are kept in the app's settings and are not part of the backup.
+### 1. Running Unit Tests via CLI
 
-## Database
+Run the automated test runner script:
 
-Room schema v6 (exported under `app/schemas`). 1 -> 2 adds the tab, capo and reverb to ideas and the mixer settings to takes. 2 -> 3 adds a session's chord set and sheet music, and the table of your own chord diagrams. 3 -> 4 adds the mix's level, bass and treble. 4 -> 5 adds each take's own bass, treble and reverb, and the song builder's layers and clips. 5 -> 6 adds the notes a piano or drum take was played with.
+```bash
+./run_tests.sh
+```
 
-## Notes on the sheet music
+Or run the CLI verification suite:
 
-Drawn with lines and curves rather than a music font, so it looks the same on every phone and can be drawn into a PDF with the same code. One voice per hand; an accidental is shown on each note it is put on (it is not carried to later notes in the bar); no ties or tuplets.
+```bash
+swift run PocketStudioTests
+```
 
-Playback is a small built-in synthesizer (no samples): pianos made of decaying partials (grand, bright, soft), an FM electric piano, detuned-saw pad and lead and a drawbar organ, and a Karplus-Strong string for the tab. The sound chosen in Settings is used for the keys and for the sheet music. Tempo is quarter notes a minute, whatever the time signature, taken from the session (or the click's tempo when none is set). A tab bar is four beats, split into its columns. Hammer-ons, pull-offs and slides are played softer, `x` is a dead note, bends and vibrato are not played.
+### 2. Building for iOS in Xcode
+
+Open the Xcode project:
+
+```bash
+open PocketStudio.xcodeproj
+```
+
+Select an iOS Simulator (e.g., iPhone 15 Pro / iPhone 16) or a connected iOS device and press **Cmd + R** to build and run.
+
+---
+
+## License & Privacy
+
+All recordings, takes, chords, and lyrics stay on your device or in your configured personal backup NAS. No tracking, accounts, or external analytics.
