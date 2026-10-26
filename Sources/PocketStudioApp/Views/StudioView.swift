@@ -20,8 +20,10 @@ public struct StudioView: View {
     private let speeds = [0.5, 0.75, 1.0, 1.25, 1.5, 2.0]
     private let speedLabels = ["½×", "¾×", "1×", "1¼×", "1½×", "2×"]
 
-    public init(initialIdeaId: String? = nil) {
+    public init(initialIdeaId: String? = nil, isSongBuilder: Bool? = nil) {
         self.initialIdeaId = initialIdeaId
+        let initialMode = isSongBuilder ?? (ProcessInfo.processInfo.environment["STUDIO_MODE"] == "builder")
+        self._isSongBuilder = State(initialValue: initialMode)
     }
 
     private var idea: Idea? {
@@ -54,7 +56,7 @@ public struct StudioView: View {
                 .frame(maxWidth: .infinity, maxHeight: .infinity)
             }
         }
-        .navigationTitle(isSongBuilder ? (idea != nil ? "Song builder · \(idea!.title)" : "Song builder") : "Studio")
+        .navigationTitle(isSongBuilder ? "Song builder" : "Studio")
         .navigationBarTitleDisplayMode(.inline)
         .toolbar {
             ToolbarItem(placement: .navigationBarTrailing) {
@@ -307,12 +309,22 @@ public struct StudioView: View {
                 .buttonStyle(.bordered)
 
                 // Snap mode
-                Picker("Snap", selection: $snapMode) {
-                    ForEach(Snap.allCases, id: \.self) { s in
-                        Text(s.label).tag(s)
+                Menu {
+                    Picker("Snap", selection: $snapMode) {
+                        ForEach(Snap.allCases, id: \.self) { s in
+                            Text(s.label).tag(s)
+                        }
+                    }
+                } label: {
+                    HStack(spacing: 4) {
+                        Text(snapMode.label)
+                            .font(.subheadline)
+                            .lineLimit(1)
+                            .fixedSize()
+                        Image(systemName: "chevron.up.chevron.down")
+                            .font(.caption2)
                     }
                 }
-                .pickerStyle(.menu)
                 .buttonStyle(.bordered)
 
                 Spacer()

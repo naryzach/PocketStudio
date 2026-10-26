@@ -81,6 +81,14 @@ public struct RecordView: View {
             .padding(.bottom, 40)
         }
         .navigationTitle("Record")
+        .navigationBarTitleDisplayMode(.inline)
+        .toolbar {
+            ToolbarItem(placement: .navigationBarLeading) {
+                Button("Done") {
+                    state.selectedTab = .sessions
+                }
+            }
+        }
     }
 
     private func toggleRecording() {

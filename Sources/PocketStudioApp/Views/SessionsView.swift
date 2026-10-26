@@ -59,6 +59,11 @@ public struct SessionsView: View {
                 SessionDetailView(ideaId: idea.id)
             }
         }
+        .onAppear {
+            if ProcessInfo.processInfo.environment["INITIAL_VIEW"] == "detail" {
+                selectedIdea = activeIdeas.first
+            }
+        }
         .toolbar {
             ToolbarItem(placement: .navigationBarLeading) {
                 Button {

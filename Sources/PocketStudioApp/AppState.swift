@@ -11,6 +11,7 @@ public final class AppState: ObservableObject {
     @Published public var activeIdeaId: String? = nil
     @Published public var isRecording: Bool = false
     @Published public var isPlaying: Bool = false
+    @Published public var showStudioDirectly: Bool = false
 
     public enum AppTab: Hashable, CaseIterable {
         case sessions
@@ -34,6 +35,20 @@ public final class AppState: ObservableObject {
                 musicalKey: "G"
             )
             repo.upsertIdea(starter)
+        }
+
+        if let tabStr = ProcessInfo.processInfo.environment["INITIAL_TAB"]?.lowercased() {
+            switch tabStr {
+            case "tuner": self.selectedTab = .tuner
+            case "record": self.selectedTab = .record
+            case "chords": self.selectedTab = .chords
+            case "theory": self.selectedTab = .theory
+            default: self.selectedTab = .sessions
+            }
+        }
+
+        if let viewStr = ProcessInfo.processInfo.environment["INITIAL_VIEW"]?.lowercased(), viewStr == "studio" {
+            self.showStudioDirectly = true
         }
     }
 

@@ -9,38 +9,46 @@ public struct MainTabView: View {
     public init() {}
 
     public var body: some View {
-        ZStack(alignment: .bottom) {
-            Group {
-                switch state.selectedTab {
-                case .sessions:
-                    NavigationStack {
-                        SessionsView()
-                    }
-                case .tuner:
-                    NavigationStack {
-                        TunerHomeView()
-                    }
-                case .record:
-                    NavigationStack {
-                        RecordView()
-                    }
-                case .chords:
-                    NavigationStack {
-                        ChordsHomeView()
-                    }
-                case .theory:
-                    NavigationStack {
-                        TheoryView()
+        if state.showStudioDirectly {
+            NavigationStack {
+                StudioView(initialIdeaId: state.activeIdea?.id)
+            }
+        } else {
+            ZStack(alignment: .bottom) {
+                Group {
+                    switch state.selectedTab {
+                    case .sessions:
+                        NavigationStack {
+                            SessionsView()
+                        }
+                    case .tuner:
+                        NavigationStack {
+                            TunerHomeView()
+                        }
+                    case .record:
+                        NavigationStack {
+                            RecordView()
+                        }
+                    case .chords:
+                        NavigationStack {
+                            ChordsHomeView()
+                        }
+                    case .theory:
+                        NavigationStack {
+                            TheoryView()
+                        }
                     }
                 }
-            }
-            .frame(maxWidth: .infinity, maxHeight: .infinity)
-            .padding(.bottom, 64)
+                .frame(maxWidth: .infinity, maxHeight: .infinity)
+                .padding(.bottom, state.selectedTab == .record ? 0 : 64)
 
-            // Custom bottom bar with the half-protruding red record circle
-            bottomBar
+                // Custom bottom bar with the half-protruding red record circle
+                if state.selectedTab != .record {
+                    bottomBar
+                }
+            }
+            .ignoresSafeArea(.keyboard, edges: .bottom)
         }
-        .ignoresSafeArea(.keyboard, edges: .bottom)
     }
 
     private var bottomBar: some View {
