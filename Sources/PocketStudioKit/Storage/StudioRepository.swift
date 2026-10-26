@@ -12,6 +12,7 @@ public final class StudioRepository: @unchecked Sendable {
     public private(set) var songTracks: [SongTrack] = []
     public private(set) var songClips: [SongClip] = []
     public private(set) var customChords: [CustomChord] = []
+    public private(set) var customTunings: [CustomTuning] = []
     public private(set) var tags: [String: [String]] = [:]
 
     public init(baseDirectory: URL) {
@@ -214,6 +215,24 @@ public final class StudioRepository: @unchecked Sendable {
     public func deleteCustomChord(id: String) {
         lock.lock()
         customChords.removeAll(where: { $0.id == id })
+        lock.unlock()
+        save()
+    }
+
+    public func upsertCustomTuning(_ tuning: CustomTuning) {
+        lock.lock()
+        if let idx = customTunings.firstIndex(where: { $0.id == tuning.id }) {
+            customTunings[idx] = tuning
+        } else {
+            customTunings.append(tuning)
+        }
+        lock.unlock()
+        save()
+    }
+
+    public func deleteCustomTuning(id: String) {
+        lock.lock()
+        customTunings.removeAll(where: { $0.id == id })
         lock.unlock()
         save()
     }

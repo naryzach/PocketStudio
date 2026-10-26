@@ -36,6 +36,18 @@ public struct ChordShape: Equatable, Hashable, Sendable {
         return Barre(fret: low, from: from, to: to)
     }
 
+    public func toMidis() -> [Int] {
+        let openMidis = [40, 45, 50, 55, 59, 64]
+        var result: [Int] = []
+        for s in 0..<min(6, frets.count) {
+            let f = frets[s]
+            if f >= 0 {
+                result.append(openMidis[s] + f)
+            }
+        }
+        return result
+    }
+
     public static func of(_ frets: [Int]) -> ChordShape {
         let played = frets.filter { $0 > 0 }
         let base = (played.isEmpty || (played.max() ?? 0) <= 4) ? 1 : (played.min() ?? 1)

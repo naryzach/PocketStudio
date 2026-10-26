@@ -19,6 +19,7 @@ public struct Idea: Codable, Identifiable, Equatable, Hashable, Sendable {
     public var mixMaster: Int
     public var mixBass: Int
     public var mixTreble: Int
+    public var tagsCsv: String
 
     public init(
         id: String = UUID().uuidString,
@@ -38,7 +39,8 @@ public struct Idea: Codable, Identifiable, Equatable, Hashable, Sendable {
         scoreJson: String = "",
         mixMaster: Int = 100,
         mixBass: Int = 0,
-        mixTreble: Int = 0
+        mixTreble: Int = 0,
+        tagsCsv: String = ""
     ) {
         self.id = id
         self.title = title
@@ -58,6 +60,30 @@ public struct Idea: Codable, Identifiable, Equatable, Hashable, Sendable {
         self.mixMaster = mixMaster
         self.mixBass = mixBass
         self.mixTreble = mixTreble
+        self.tagsCsv = tagsCsv
+    }
+
+    public init(from decoder: Decoder) throws {
+        let container = try decoder.container(keyedBy: CodingKeys.self)
+        id = try container.decode(String.self, forKey: .id)
+        title = try container.decodeIfPresent(String.self, forKey: .title) ?? "Untitled"
+        lyrics = try container.decodeIfPresent(String.self, forKey: .lyrics) ?? ""
+        notes = try container.decodeIfPresent(String.self, forKey: .notes) ?? ""
+        bpm = try container.decodeIfPresent(Int.self, forKey: .bpm) ?? 0
+        musicalKey = try container.decodeIfPresent(String.self, forKey: .musicalKey) ?? ""
+        favorite = try container.decodeIfPresent(Bool.self, forKey: .favorite) ?? false
+        createdAt = try container.decodeIfPresent(Int64.self, forKey: .createdAt) ?? 0
+        updatedAt = try container.decodeIfPresent(Int64.self, forKey: .updatedAt) ?? 0
+        deletedAt = try container.decodeIfPresent(Int64.self, forKey: .deletedAt)
+        capo = try container.decodeIfPresent(Int.self, forKey: .capo) ?? 0
+        tabJson = try container.decodeIfPresent(String.self, forKey: .tabJson) ?? ""
+        reverb = try container.decodeIfPresent(Int.self, forKey: .reverb) ?? 0
+        chordSet = try container.decodeIfPresent(String.self, forKey: .chordSet) ?? ""
+        scoreJson = try container.decodeIfPresent(String.self, forKey: .scoreJson) ?? ""
+        mixMaster = try container.decodeIfPresent(Int.self, forKey: .mixMaster) ?? 100
+        mixBass = try container.decodeIfPresent(Int.self, forKey: .mixBass) ?? 0
+        mixTreble = try container.decodeIfPresent(Int.self, forKey: .mixTreble) ?? 0
+        tagsCsv = try container.decodeIfPresent(String.self, forKey: .tagsCsv) ?? ""
     }
 }
 

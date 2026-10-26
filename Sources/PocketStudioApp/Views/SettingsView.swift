@@ -80,54 +80,8 @@ public struct SettingsView: View {
             }
         }
         .sheet(isPresented: $showTrash) {
-            NavigationStack {
-                TrashView()
-            }
+            TrashView()
         }
     }
 }
 
-public struct TrashView: View {
-    @Environment(\.dismiss) var dismiss
-    @EnvironmentObject var state: AppState
-
-    private var trashedIdeas: [Idea] {
-        return state.repository.ideas.filter { $0.deletedAt != nil }
-    }
-
-    public var body: some View {
-        List {
-            if trashedIdeas.isEmpty {
-                Text("Trash is empty.")
-                    .foregroundColor(.secondary)
-            } else {
-                ForEach(trashedIdeas) { idea in
-                    HStack {
-                        VStack(alignment: .leading) {
-                            Text(idea.title)
-                                .font(.headline)
-                        }
-                        Spacer()
-                        Button("Restore") {
-                            state.repository.restoreIdea(id: idea.id)
-                        }
-                        .buttonStyle(.bordered)
-                    }
-                    .swipeActions(edge: .trailing) {
-                        Button(role: .destructive) {
-                            state.repository.deleteIdea(id: idea.id, permanently: true)
-                        } label: {
-                            Label("Delete", systemImage: "trash.fill")
-                        }
-                    }
-                }
-            }
-        }
-        .navigationTitle("Trash")
-        .toolbar {
-            ToolbarItem(placement: .navigationBarTrailing) {
-                Button("Done") { dismiss() }
-            }
-        }
-    }
-}
