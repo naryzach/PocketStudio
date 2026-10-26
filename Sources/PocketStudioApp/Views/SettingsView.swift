@@ -1,5 +1,7 @@
 import SwiftUI
+#if canImport(PocketStudioKit)
 import PocketStudioKit
+#endif
 
 public struct SettingsView: View {
     @Environment(\.dismiss) var dismiss

@@ -1,5 +1,7 @@
 import SwiftUI
+#if canImport(PocketStudioKit)
 import PocketStudioKit
+#endif
 
 public struct SessionsView: View {
     @EnvironmentObject var state: AppState
@@ -49,8 +51,13 @@ public struct SessionsView: View {
         }
         .searchable(text: $searchText, prompt: "Search ideas, lyrics, tags")
         .navigationTitle("Sessions")
-        .navigationDestination(item: $selectedIdea) { idea in
-            SessionDetailView(ideaId: idea.id)
+        .navigationDestination(isPresented: Binding(
+            get: { selectedIdea != nil },
+            set: { if !$0 { selectedIdea = nil } }
+        )) {
+            if let idea = selectedIdea {
+                SessionDetailView(ideaId: idea.id)
+            }
         }
         .toolbar {
             ToolbarItem(placement: .navigationBarLeading) {

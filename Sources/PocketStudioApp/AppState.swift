@@ -1,6 +1,8 @@
 import Foundation
 import SwiftUI
+#if canImport(PocketStudioKit)
 import PocketStudioKit
+#endif
 
 @MainActor
 public final class AppState: ObservableObject {

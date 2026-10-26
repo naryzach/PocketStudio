@@ -1,5 +1,7 @@
 import SwiftUI
+#if canImport(PocketStudioKit)
 import PocketStudioKit
+#endif
 
 @main
 public struct PocketStudioApp: App {

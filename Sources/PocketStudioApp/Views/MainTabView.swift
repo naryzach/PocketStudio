@@ -1,5 +1,7 @@
 import SwiftUI
+#if canImport(PocketStudioKit)
 import PocketStudioKit
+#endif
 
 public struct MainTabView: View {
     @EnvironmentObject var state: AppState
@@ -64,11 +66,11 @@ public struct MainTabView: View {
                         state.selectedTab = .record
                     } label: {
                         ZStack {
-                            Circle()
+                            SwiftUI.Circle()
                                 .fill(Color.red)
                                 .frame(width: 58, height: 58)
                                 .shadow(color: Color.red.opacity(0.35), radius: 6, y: 3)
-                            Circle()
+                            SwiftUI.Circle()
                                 .stroke(Color(uiColor: .systemBackground), lineWidth: 3)
                                 .frame(width: 58, height: 58)
                             if state.isRecording {
@@ -76,7 +78,7 @@ public struct MainTabView: View {
                                     .fill(Color.white)
                                     .frame(width: 20, height: 20)
                             } else {
-                                Circle()
+                                SwiftUI.Circle()
                                     .fill(Color.white)
                                     .frame(width: 22, height: 22)
                             }

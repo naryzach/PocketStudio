@@ -1,6 +1,6 @@
 import Foundation
 
-public struct Idea: Codable, Identifiable, Equatable, Sendable {
+public struct Idea: Codable, Identifiable, Equatable, Hashable, Sendable {
     public var id: String
     public var title: String
     public var lyrics: String

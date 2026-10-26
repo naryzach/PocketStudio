@@ -1,5 +1,7 @@
 import SwiftUI
+#if canImport(PocketStudioKit)
 import PocketStudioKit
+#endif
 
 public struct RecordView: View {
     @EnvironmentObject var state: AppState
@@ -48,7 +50,7 @@ public struct RecordView: View {
                     toggleRecording()
                 } label: {
                     ZStack {
-                        Circle()
+                        SwiftUI.Circle()
                             .stroke(Color.red, lineWidth: 4)
                             .frame(width: 84, height: 84)
 
@@ -57,7 +59,7 @@ public struct RecordView: View {
                                 .fill(Color.red)
                                 .frame(width: 32, height: 32)
                         } else {
-                            Circle()
+                            SwiftUI.Circle()
                                 .fill(Color.red)
                                 .frame(width: 68, height: 68)
                         }

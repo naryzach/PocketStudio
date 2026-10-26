@@ -1,5 +1,7 @@
 import SwiftUI
+#if canImport(PocketStudioKit)
 import PocketStudioKit
+#endif
 
 public struct TunerHomeView: View {
     @State private var currentTuning: Tuning = Tunings.presets[0]
@@ -58,7 +60,7 @@ public struct TunerHomeView: View {
                             .frame(width: 4, height: 16)
 
                         // Indicator
-                        Circle()
+                        SwiftUI.Circle()
                             .fill(reading.inTune ? Color.green : Color.accentColor)
                             .frame(width: 20, height: 20)
                             .offset(x: CGFloat(reading.cents.clamped(to: -50...50) * 2.2))
