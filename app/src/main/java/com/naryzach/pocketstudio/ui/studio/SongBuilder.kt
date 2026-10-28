@@ -5,6 +5,7 @@ package com.naryzach.pocketstudio.ui.studio
 import android.content.ActivityNotFoundException
 import android.content.res.Configuration
 import androidx.compose.foundation.Canvas
+import androidx.compose.foundation.ScrollState
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
 import androidx.compose.foundation.clickable
@@ -196,6 +197,9 @@ fun SongBuilder(ideaId: String, snackbar: SnackbarHostState, modifier: Modifier 
     }
 
     val landscape = LocalConfiguration.current.orientation == Configuration.ORIENTATION_LANDSCAPE
+    // the timeline is drawn in a different place when the phone is sideways, so where it is scrolled to is kept up here to survive the turn
+    val timelineH = rememberScrollState()
+    val timelineV = rememberScrollState()
     // ---- transport
     val transport: @Composable () -> Unit = {
         Row(
@@ -289,7 +293,7 @@ fun SongBuilder(ideaId: String, snackbar: SnackbarHostState, modifier: Modifier 
     }
         val timeline: @Composable (Modifier) -> Unit = { m ->
         Timeline(
-            modifier = m,
+            modifier = m, hs = timelineH, vs = timelineV,
             tracks = tracks, clips = clips, durations = durations, takeById = takeById, bpm = bpm, dpPerSec = dpPerSec, lengthMs = lengthMs, extraLengthMs = extraLengthMs, posMs = posMs, playing = playing,
             selectedClipId = selectedClipId, selectedTrackId = selectedTrackId, snap = snap, showBars = showBars,
             onSeek = { vm.seek(it) },
@@ -392,6 +396,8 @@ fun SongBuilder(ideaId: String, snackbar: SnackbarHostState, modifier: Modifier 
 @Composable
 private fun Timeline(
     modifier: Modifier,
+    hs: ScrollState,
+    vs: ScrollState,
     tracks: List<SongTrackEntity>,
     clips: List<SongClipEntity>,
     durations: Map<String, Long>,
@@ -416,8 +422,6 @@ private fun Timeline(
     onAddLayer: () -> Unit,
 ) {
     val density = LocalDensity.current
-    val hs = rememberScrollState()
-    val vs = rememberScrollState()
     val pxPerMs = with(density) { dpPerSec.dp.toPx() } / 1000f
     val playheadColor = MaterialTheme.colorScheme.tertiary
     val gridColor = MaterialTheme.colorScheme.outlineVariant

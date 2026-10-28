@@ -1,6 +1,9 @@
+@file:OptIn(ExperimentalFoundationApi::class)
+
 package com.naryzach.pocketstudio.ui.idea
 
 import androidx.compose.foundation.Canvas
+import androidx.compose.foundation.ExperimentalFoundationApi
 import androidx.compose.foundation.background
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.horizontalScroll
@@ -21,6 +24,8 @@ import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.LazyRow
 import androidx.compose.foundation.lazy.itemsIndexed
 import androidx.compose.foundation.lazy.rememberLazyListState
+import androidx.compose.foundation.relocation.BringIntoViewRequester
+import androidx.compose.foundation.relocation.bringIntoViewRequester
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.Icons
@@ -44,11 +49,13 @@ import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableLongStateOf
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
+import androidx.compose.runtime.rememberCoroutineScope
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.layout.onSizeChanged
 import androidx.compose.ui.text.font.FontFamily
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextAlign
@@ -58,6 +65,7 @@ import com.naryzach.pocketstudio.music.TabBar
 import com.naryzach.pocketstudio.music.TabDoc
 import com.naryzach.pocketstudio.music.TabInput
 import com.naryzach.pocketstudio.music.TabPosition
+import kotlinx.coroutines.launch
 
 private data class TabSel(val section: Int, val bar: Int, val string: Int, val step: Int)
 
@@ -257,8 +265,13 @@ fun TabEditor(
             item { OutlinedButton(onClick = { onChange(doc.addBar(current, bars.lastIndex)) }) { Icon(Icons.Filled.Add, null); Spacer(Modifier.width(6.dp)); Text("Add a bar") } }
         }
 
-        // pad
-        Surface(tonalElevation = 3.dp, shape = RoundedCornerShape(8.dp)) {
+        // pad: it opens when a spot is picked. Inside a page that scrolls (the Studio) it can be below the screen, so when it opens it asks to be brought into view
+        val padInView = remember { BringIntoViewRequester() }
+        val padScope = rememberCoroutineScope()
+        Surface(
+            modifier = Modifier.bringIntoViewRequester(padInView).onSizeChanged { if (sel != null) padScope.launch { padInView.bringIntoView() } },
+            tonalElevation = 3.dp, shape = RoundedCornerShape(8.dp),
+        ) {
             Column(Modifier.fillMaxWidth().padding(horizontal = 8.dp, vertical = 6.dp), verticalArrangement = Arrangement.spacedBy(4.dp)) {
                 if (sel == null) {
                     Text(

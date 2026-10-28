@@ -24,6 +24,7 @@ import kotlinx.coroutines.flow.map
 import kotlinx.coroutines.flow.stateIn
 import kotlinx.coroutines.isActive
 import kotlinx.coroutines.launch
+import java.util.Locale
 import java.util.UUID
 
 /** The song builder for one session: layers, the clips on them, the line that playback starts from, and playing the whole arrangement. */
@@ -235,6 +236,7 @@ class SongViewModel(private val c: AppContainer, val ideaId: String) : ViewModel
             val currentTakes = if (takes.value.isNotEmpty()) takes.value else c.repo.takesNow(ideaId)
             val durations = currentTakes.associate { it.id to it.durationMs }
             val modified = SongLogic.insertSilence(currentClips, atMs, durationMs, durations) { UUID.randomUUID().toString() }
+            val before = currentClips.associateBy { it.id }
             if (modified.isNotEmpty()) {
                 c.repo.saveSongClips(ideaId, modified)
             }
@@ -242,10 +244,18 @@ class SongViewModel(private val c: AppContainer, val ideaId: String) : ViewModel
             val durText = when {
                 durationMs >= 60_000L && durationMs % 60_000L == 0L -> "${durationMs / 60_000L}m"
                 durationMs >= 60_000L -> "${durationMs / 60_000L}m ${(durationMs % 60_000L) / 1000L}s"
-                else -> "${durationMs / 1000L}s"
+                durationMs % 1000L == 0L -> "${durationMs / 1000L}s"
+                else -> "%.1fs".format(Locale.US, durationMs / 1000.0)
             }
             val atText = formatClock(atMs)
             val barText = SongLogic.formatBarBeat(atMs, bpm())
+            // undo: the pieces the break made are removed, the clips it moved or shortened go back as they were, and the timeline is as long as before
+            undoAction.value = {
+                modified.filter { it.id !in before }.forEach { c.repo.deleteSongClip(ideaId, it.id) }
+                val restored = modified.mapNotNull { before[it.id] }
+                if (restored.isNotEmpty()) c.repo.saveSongClips(ideaId, restored)
+                extendTimeline(-durationMs)
+            }
             message.value = "Inserted $durText silent break at $atText (Bar $barText)."
         }
     }
