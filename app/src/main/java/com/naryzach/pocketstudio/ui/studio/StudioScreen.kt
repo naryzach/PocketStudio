@@ -29,6 +29,7 @@ import androidx.compose.foundation.verticalScroll
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.automirrored.filled.ArrowBack
 import androidx.compose.material.icons.filled.ArrowDropDown
+import androidx.compose.material.icons.filled.Loop
 import androidx.compose.material.icons.filled.Mic
 import androidx.compose.material.icons.filled.MusicNote
 import androidx.compose.material.icons.filled.Piano
@@ -99,6 +100,7 @@ fun StudioScreen(
     onBack: () -> Unit = {},
     onRecordLayer: (String) -> Unit,
     onOpenPiano: (String) -> Unit,
+    onOpenLoops: (String) -> Unit = {},
     onEditNotes: (String) -> Unit = {},
 ) {
     val container = rememberContainer()
@@ -157,7 +159,7 @@ fun StudioScreen(
                 )
             } else {
                 SessionPicker(current.title, picking, onOpen = { picking = true }, onDismiss = { picking = false }, list = list.map { Triple(it.id, it.title, it.takeCount) }) { container.studioIdea.value = it }
-                SessionPanel(current.id, snackbar, onRecordLayer, onOpenPiano, onEditNotes)
+                SessionPanel(current.id, snackbar, onRecordLayer, onOpenPiano, onOpenLoops, onEditNotes)
             }
             Collapsible("Metronome", summary = "Practice to a click", stateKey = "studio-metronome") { MetronomePanel() }
         }
@@ -193,7 +195,7 @@ private fun SessionPicker(
 }
 
 @Composable
-private fun SessionPanel(ideaId: String, snackbar: SnackbarHostState, onRecordLayer: (String) -> Unit, onOpenPiano: (String) -> Unit, onEditNotes: (String) -> Unit) {
+private fun SessionPanel(ideaId: String, snackbar: SnackbarHostState, onRecordLayer: (String) -> Unit, onOpenPiano: (String) -> Unit, onOpenLoops: (String) -> Unit, onEditNotes: (String) -> Unit) {
     val vm = containerViewModel<IdeaViewModel>(key = "studio-$ideaId") { IdeaViewModel(it, ideaId) }
     val idea by vm.idea.collectAsStateWithLifecycle()
     val takes by vm.takes.collectAsStateWithLifecycle()
@@ -239,13 +241,16 @@ private fun SessionPanel(ideaId: String, snackbar: SnackbarHostState, onRecordLa
         try { context.startActivity(vm.shareIntent(e)) } catch (_: ActivityNotFoundException) { }
     }
 
-    Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+    Row(horizontalArrangement = Arrangement.spacedBy(6.dp)) {
         Button(
-            onClick = { onRecordLayer(ideaId) }, modifier = Modifier.weight(1f),
+            onClick = { onRecordLayer(ideaId) }, modifier = Modifier.weight(1f), contentPadding = PaddingValues(horizontal = 12.dp),
             colors = ButtonDefaults.buttonColors(containerColor = MaterialTheme.studio.record, contentColor = MaterialTheme.studio.onRecord),
-        ) { Icon(Icons.Filled.Mic, null); Spacer(Modifier.width(8.dp)); Text(if (takes.isEmpty()) "Record" else "Add", maxLines = 1) }
-        OutlinedButton(onClick = { onOpenPiano(ideaId) }, contentPadding = PaddingValues(horizontal = 14.dp)) {
+        ) { Icon(Icons.Filled.Mic, null, Modifier.size(20.dp)); Spacer(Modifier.width(6.dp)); Text(if (takes.isEmpty()) "Record" else "Add", maxLines = 1) }
+        OutlinedButton(onClick = { onOpenPiano(ideaId) }, contentPadding = PaddingValues(horizontal = 12.dp)) {
             Icon(Icons.Filled.Piano, null, Modifier.size(20.dp)); Spacer(Modifier.width(6.dp)); Text("Piano", maxLines = 1)
+        }
+        OutlinedButton(onClick = { onOpenLoops(ideaId) }, contentPadding = PaddingValues(horizontal = 12.dp)) {
+            Icon(Icons.Filled.Loop, null, Modifier.size(20.dp)); Spacer(Modifier.width(6.dp)); Text("Loops", maxLines = 1)
         }
     }
     busy?.let {

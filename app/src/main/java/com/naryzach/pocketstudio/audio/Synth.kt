@@ -300,6 +300,49 @@ class OrganVoice(midi: Int, velocity: Float, private val rate: Int) : Voice() {
     private companion object { val DRAWBARS = doubleArrayOf(1.0, 0.75, 0.5, 0.4, 0.22, 0.14) }
 }
 
+/**
+ * A synthesizer bass: a round low tone with a second and third partial so it still speaks on a phone's small speaker, and a short bright
+ * "pluck" on the front of every note so the beat is felt. It holds (almost steady) for as long as the key is down.
+ */
+class BassVoice(midi: Int, velocity: Float, private val rate: Int) : Voice() {
+    private val w = 2 * PI * midiFrequency(midi) / rate
+    private val vel = velocity.coerceIn(0.05f, 1f)
+    private val gain = 0.2f * (0.55f + 0.45f * vel)
+    private val upper = w * 3 < PI * 0.9
+    private val bright = w * 6 < PI * 0.9
+    private val attack = (rate * 0.004f).toInt().coerceAtLeast(1)
+    private val bodyStep = exp(-1.0 / (rate * 3.0))
+    private val pluckStep = exp(-1.0 / (rate * 0.05))
+    private val releaseStep = exp(-1.0 / (rate * 0.07)).toFloat()
+    private var phase = 0.0
+    private var body = 1.0
+    private var pluck = 1.0
+    private var age = 0
+    private var fade = 1f
+    private var releasing = false
+
+    override fun next(): Float {
+        if (done) return 0f
+        var s = sin(phase)
+        if (w * 2 < PI * 0.9) s += 0.55 * sin(2 * phase)
+        if (upper) s += 0.3 * sin(3 * phase)
+        if (bright) s += pluck * (0.35 * sin(4 * phase) + 0.25 * sin(6 * phase))
+        phase += w
+        if (phase > 2 * PI * 64) phase -= 2 * PI * 64
+        body *= bodyStep
+        pluck *= pluckStep
+        var out = (s * body * gain).toFloat()
+        if (age < attack) out *= age.toFloat() / attack
+        age++
+        if (releasing) fade *= releaseStep
+        return out * fade
+    }
+
+    override fun release() { releasing = true }
+
+    override val done get() = fade < 0.001f || body < 0.0005
+}
+
 /** The sounds the keys (and written sheet music) can be played with: a few pianos, then synthesizers. */
 enum class KeySound(val label: String, val group: String) {
     GRAND("Grand piano", "Piano"),
@@ -309,6 +352,7 @@ enum class KeySound(val label: String, val group: String) {
     PAD("Warm pad", "Synth"),
     LEAD("Lead", "Synth"),
     ORGAN("Organ", "Synth"),
+    BASS("Synth bass", "Synth"),
     DRUMS("Drum kit", "Drums");
 
     fun voice(midi: Int, velocity: Float, rate: Int): Voice = when (this) {
@@ -319,6 +363,7 @@ enum class KeySound(val label: String, val group: String) {
         PAD -> SynthVoice(midi, velocity, rate, pad = true)
         LEAD -> SynthVoice(midi, velocity, rate, pad = false)
         ORGAN -> OrganVoice(midi, velocity, rate)
+        BASS -> BassVoice(midi, velocity, rate)
         DRUMS -> DrumVoice(midi, velocity, rate)
     }
 

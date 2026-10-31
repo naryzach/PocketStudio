@@ -11,7 +11,7 @@ Last checked 2026-10-16. Everything below was verified on this project unless it
 | Toolchain | Gradle 9.6.0, AGP 9.4.1, Kotlin 2.2.10, KSP 2.3.6, Room 2.8.5 (Room 2.6.1 does not work with KSP 2.3: "unexpected jvm signature V") |
 | Release build | R8 shrinking and obfuscation on, resources shrunk. The APK is about 2 MB, the bundle about 5 MB |
 | Native code | One library (`libandroidx.graphics.path.so`, from Compose), already aligned for 16 KB memory pages, which Play requires |
-| Version | `versionCode 6`, `versionName 0.2.1` in `app/build.gradle.kts` (code 1 / 0.1.0 failed before the target SDK was 36; code 2 / 0.1.1 is the one Play reviewed; code 5 / 0.2.0 was the build before the song-builder crash fix). Raise the code again for any upload after this one |
+| Version | `versionCode 7`, `versionName 0.3.0` in `app/build.gradle.kts` (code 1 / 0.1.0 failed before the target SDK was 36; code 2 / 0.1.1 is the one Play reviewed; code 5 / 0.2.0 was the build before the song-builder crash fix; code 6 / 0.2.1 added Undo for silent breaks; code 7 / 0.3.0 added the Loops screen). Raise the code again for any upload after this one |
 
 ## Signing
 
