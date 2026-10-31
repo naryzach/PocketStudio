@@ -47,6 +47,18 @@ python tools\check_release.py app\build\outputs\apk\release\app-release.apk
 %ANDROID_HOME%\build-tools\36.0.0\apksigner.bat verify --print-certs app\build\outputs\apk\release\app-release.apk
 ```
 
+## Releases from Forgejo (no PC needed)
+
+A versioned release is made by the homelab runner, from any machine or phone:
+
+1. Raise `versionName` in `app/build.gradle.kts` (and `versionCode`), commit and push.
+2. Push a tag equal to it (`git tag v0.5.0 && git push forgejo v0.5.0`), or in the Forgejo web page use Releases > New release with a new tag `v0.5.0`.
+3. `.forgejo/workflows/release.yml` runs on the `linux` runner: unit tests, release build (R8), then it signs and checks the certificate. Only if the certificate is the expected one does it publish `PocketStudio-0.5.0.apk`, `PocketStudio-0.5.0-mapping.txt` and `SHA256SUMS` to the release of that tag. Older releases are never touched, and a plain push to `main` publishes nothing (`ci.yml` only tests and builds).
+
+The signing key is the Android debug key every sideloaded build has used (certificate SHA-256 `A4:5B:D1:A1:77:85:20:01:14:4E:C4:87:9E:3B:45:10:0E:F8:C0:79:D7:5D:E6:9B:07:AF:4D:6A:6E:D9:AB:84`), so a release installs over the copy already on the phone. It lives in the owner's Forgejo Actions secrets (Settings > Actions > Secrets, user level, shared by every app): `SIDELOAD_KEYSTORE_B64`, `SIDELOAD_KEYSTORE_PASSWORD`, `SIDELOAD_KEY_ALIAS`, `SIDELOAD_KEY_PASSWORD`. A secret cannot be read back, so keep the keystore file itself (`~/.android/debug.keystore`) somewhere safe too.
+
+Google Play is separate on purpose: the bundle for Play is signed with the upload key `pocket_studio.jks`, which stays with you and is not on the runner (Build > Generate Signed App Bundle).
+
 ## Play Console checklist
 
 1. **Create the app**: name "Pocket Studio" (check it is free), English (US), App, Free.
