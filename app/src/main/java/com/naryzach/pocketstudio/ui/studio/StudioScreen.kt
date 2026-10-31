@@ -9,6 +9,7 @@ import androidx.activity.compose.rememberLauncherForActivityResult
 import androidx.activity.result.contract.ActivityResultContracts
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.Arrangement
+import androidx.compose.foundation.layout.BoxWithConstraints
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.ExperimentalLayoutApi
@@ -29,6 +30,7 @@ import androidx.compose.foundation.verticalScroll
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.automirrored.filled.ArrowBack
 import androidx.compose.material.icons.filled.ArrowDropDown
+import androidx.compose.material.icons.filled.GridView
 import androidx.compose.material.icons.filled.Loop
 import androidx.compose.material.icons.filled.Mic
 import androidx.compose.material.icons.filled.MusicNote
@@ -101,6 +103,7 @@ fun StudioScreen(
     onRecordLayer: (String) -> Unit,
     onOpenPiano: (String) -> Unit,
     onOpenLoops: (String) -> Unit = {},
+    onOpenPads: (String) -> Unit = {},
     onEditNotes: (String) -> Unit = {},
 ) {
     val container = rememberContainer()
@@ -159,7 +162,7 @@ fun StudioScreen(
                 )
             } else {
                 SessionPicker(current.title, picking, onOpen = { picking = true }, onDismiss = { picking = false }, list = list.map { Triple(it.id, it.title, it.takeCount) }) { container.studioIdea.value = it }
-                SessionPanel(current.id, snackbar, onRecordLayer, onOpenPiano, onOpenLoops, onEditNotes)
+                SessionPanel(current.id, snackbar, onRecordLayer, onOpenPiano, onOpenLoops, onOpenPads, onEditNotes)
             }
             Collapsible("Metronome", summary = "Practice to a click", stateKey = "studio-metronome") { MetronomePanel() }
         }
@@ -195,7 +198,7 @@ private fun SessionPicker(
 }
 
 @Composable
-private fun SessionPanel(ideaId: String, snackbar: SnackbarHostState, onRecordLayer: (String) -> Unit, onOpenPiano: (String) -> Unit, onOpenLoops: (String) -> Unit, onEditNotes: (String) -> Unit) {
+private fun SessionPanel(ideaId: String, snackbar: SnackbarHostState, onRecordLayer: (String) -> Unit, onOpenPiano: (String) -> Unit, onOpenLoops: (String) -> Unit, onOpenPads: (String) -> Unit, onEditNotes: (String) -> Unit) {
     val vm = containerViewModel<IdeaViewModel>(key = "studio-$ideaId") { IdeaViewModel(it, ideaId) }
     val idea by vm.idea.collectAsStateWithLifecycle()
     val takes by vm.takes.collectAsStateWithLifecycle()
@@ -241,16 +244,24 @@ private fun SessionPanel(ideaId: String, snackbar: SnackbarHostState, onRecordLa
         try { context.startActivity(vm.shareIntent(e)) } catch (_: ActivityNotFoundException) { }
     }
 
-    Row(horizontalArrangement = Arrangement.spacedBy(6.dp)) {
-        Button(
-            onClick = { onRecordLayer(ideaId) }, modifier = Modifier.weight(1f), contentPadding = PaddingValues(horizontal = 12.dp),
-            colors = ButtonDefaults.buttonColors(containerColor = MaterialTheme.studio.record, contentColor = MaterialTheme.studio.onRecord),
-        ) { Icon(Icons.Filled.Mic, null, Modifier.size(20.dp)); Spacer(Modifier.width(6.dp)); Text(if (takes.isEmpty()) "Record" else "Add", maxLines = 1) }
-        OutlinedButton(onClick = { onOpenPiano(ideaId) }, contentPadding = PaddingValues(horizontal = 12.dp)) {
-            Icon(Icons.Filled.Piano, null, Modifier.size(20.dp)); Spacer(Modifier.width(6.dp)); Text("Piano", maxLines = 1)
-        }
-        OutlinedButton(onClick = { onOpenLoops(ideaId) }, contentPadding = PaddingValues(horizontal = 12.dp)) {
-            Icon(Icons.Filled.Loop, null, Modifier.size(20.dp)); Spacer(Modifier.width(6.dp)); Text("Loops", maxLines = 1)
+    // on a narrow phone the three instrument buttons give up their icons so that "Add" keeps its name
+    BoxWithConstraints {
+        val narrow = maxWidth < 356.dp
+        Row(horizontalArrangement = Arrangement.spacedBy(6.dp)) {
+            Button(
+                onClick = { onRecordLayer(ideaId) }, modifier = Modifier.weight(1f), contentPadding = PaddingValues(horizontal = 12.dp),
+                colors = ButtonDefaults.buttonColors(containerColor = MaterialTheme.studio.record, contentColor = MaterialTheme.studio.onRecord),
+            ) { Icon(Icons.Filled.Mic, null, Modifier.size(20.dp)); Spacer(Modifier.width(6.dp)); Text(if (takes.isEmpty()) "Record" else "Add", maxLines = 1) }
+            @Composable
+            fun tool(icon: androidx.compose.ui.graphics.vector.ImageVector, label: String, onClick: () -> Unit) {
+                OutlinedButton(onClick = onClick, contentPadding = PaddingValues(horizontal = if (narrow) 10.dp else 12.dp)) {
+                    if (!narrow) { Icon(icon, null, Modifier.size(20.dp)); Spacer(Modifier.width(6.dp)) }
+                    Text(label, maxLines = 1)
+                }
+            }
+            tool(Icons.Filled.Piano, "Piano") { onOpenPiano(ideaId) }
+            tool(Icons.Filled.GridView, "Pads") { onOpenPads(ideaId) }
+            tool(Icons.Filled.Loop, "Loops") { onOpenLoops(ideaId) }
         }
     }
     busy?.let {

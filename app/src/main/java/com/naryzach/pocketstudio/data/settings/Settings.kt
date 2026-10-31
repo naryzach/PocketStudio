@@ -81,6 +81,8 @@ data class AppSettings(
     /** The key the theory section works in ("C", "Am", "Bb" ...) and the progression being built, as Roman numerals in that key. */
     val theoryKey: String = "C",
     val progression: List<String> = listOf("I", "V", "vi", "IV"),
+    /** The pad grid: which bank was last open and how it was set up. */
+    val pads: PadSettings = PadSettings(),
     val autoBackup: AutoBackup = AutoBackup.OFF,
     val wifiOnly: Boolean = true,
     val folder: FolderTarget = FolderTarget(),
@@ -88,6 +90,21 @@ data class AppSettings(
 ) {
     val anyBackupActive get() = folder.isActive || webDav.isActive
 }
+
+/**
+ * How the pad grid was left. [bank] is a [com.naryzach.pocketstudio.audio.Pads.Bank] name; [snap] and [repeat] are steps to a beat (0 = off,
+ * 2 = eighths, 4 = sixteenths, 8 = thirty-seconds).
+ */
+@Serializable
+data class PadSettings(
+    val bank: String = "DRUMS",
+    val chordSound: com.naryzach.pocketstudio.audio.KeySound = com.naryzach.pocketstudio.audio.KeySound.PAD,
+    val noteSound: com.naryzach.pocketstudio.audio.KeySound = com.naryzach.pocketstudio.audio.KeySound.LEAD,
+    val click: Boolean = true,
+    val snap: Int = 4,
+    val repeat: Int = 0,
+    val dynamics: Boolean = true,
+)
 
 /** All the app's preferences as one JSON blob, with a StateFlow so screens update when something changes. */
 class SettingsRepository(context: Context) {

@@ -20,7 +20,11 @@ import kotlin.math.tanh
  * sample as the backing so the two always line up.
  */
 class LiveSynth {
-    private class KeyEvent(val on: Boolean, val midi: Int, val velocity: Float)
+    /** A key going down or up. [repeatMs] above 0 on a key going down makes it strike again that often until it is let go (a roll on a pad). */
+    private class KeyEvent(val on: Boolean, val midi: Int, val velocity: Float, val repeatMs: Int = 0)
+
+    /** A key held down that keeps striking: the frames until its next strike, and the frames between strikes. */
+    private class Repeater(val midi: Int, val velocity: Float, val period: Double, var untilNext: Double)
 
     private val queue = ConcurrentLinkedQueue<KeyEvent>()
     private var ticks = 0
@@ -41,6 +45,12 @@ class LiveSynth {
     private var writer: WavWriter? = null
     private var recordFile: File? = null
 
+    // the click and count-in of a recording (under [lock]); without a clock the recording starts the moment it is asked for
+    private var clock: RecordClock? = null
+    private var takeLive = false
+    private var clickBlip: FloatArray? = null
+    private var clickPos = 0
+
     // the notes played while recording, stamped with how far into the recording they were (under [lock])
     private val marks = ArrayList<KeyMark>()
     private var framesRecorded = 0L
@@ -55,6 +65,10 @@ class LiveSynth {
     private val _recordedMs = MutableStateFlow(0L)
     private val _hasBacking = MutableStateFlow(false)
     private val _failed = MutableStateFlow<String?>(null)
+    private val _countIn = MutableStateFlow(0)
+
+    /** Beats of count-in still to be heard before the recording starts; 0 when not counting in. */
+    val countIn: StateFlow<Int> = _countIn.asStateFlow()
 
     val recording: StateFlow<Boolean> = _recording.asStateFlow()
     val backingPlaying: StateFlow<Boolean> = _backingPlaying.asStateFlow()
@@ -83,13 +97,16 @@ class LiveSynth {
             backing?.let { runCatching { it.close() } }
             backing = null
             backingFrame = 0
+            clock = null
+            clickBlip = null
         }
+        _countIn.value = 0
         _backingPlaying.value = false
         _hasBacking.value = false
         _backingMs.value = 0
     }
 
-    fun noteOn(midi: Int, velocity: Float = 0.8f) { queue.add(KeyEvent(true, midi, velocity)) }
+    fun noteOn(midi: Int, velocity: Float = 0.8f, repeatMs: Int = 0) { queue.add(KeyEvent(true, midi, velocity, repeatMs)) }
     fun noteOff(midi: Int) { queue.add(KeyEvent(false, midi, 0f)) }
 
     /** Sets the backing mix to play along with (a stereo WAV at 48 kHz). Null clears it. */
@@ -130,9 +147,11 @@ class LiveSynth {
 
     /**
      * Starts writing what is played to [file] (mono 16-bit), and the backing from its beginning if there is one, on the same sample.
-     * Returns false when the file can't be written.
+     * With a [clickBpm] a click is heard (never written to the file): [countInBeats] beats of it first, then the recording and the backing
+     * start together on the next beat. Keys struck in the last moment of the count-in are kept too, as notes a little before the start,
+     * since a player anticipates the first beat. Returns false when the file can't be written.
      */
-    fun startRecording(file: File): Boolean = synchronized(lock) {
+    fun startRecording(file: File, clickBpm: Int = 0, countInBeats: Int = 0): Boolean = synchronized(lock) {
         val w = runCatching { WavWriter(file, RATE, 1) }.getOrNull() ?: return false
         writer = w
         recordFile = file
@@ -140,7 +159,16 @@ class LiveSynth {
         framesRecorded = 0
         lastNotes = emptyList()
         _recordedMs.value = 0
-        backing?.let { backingFrame = 0; backingActive = true; _backingPlaying.value = true }
+        if (clickBpm > 0) {
+            clock = RecordClock(RATE, clickBpm, countInBeats.coerceAtLeast(0))
+            takeLive = false
+            clickBlip = null
+            _countIn.value = countInBeats.coerceAtLeast(0)
+        } else {
+            clock = null
+            takeLive = true
+            backing?.let { backingFrame = 0; backingActive = true; _backingPlaying.value = true }
+        }
         _recording.value = true
         true
     }
@@ -150,8 +178,13 @@ class LiveSynth {
         val w = writer ?: return null
         writer = null
         runCatching { w.close() }
-        lastNotes = MidiTools.fromKeyMarks(marks, framesRecorded, RATE)
+        // ended during the count-in: nothing was recorded
+        lastNotes = if (takeLive) MidiTools.fromKeyMarks(marks, framesRecorded, RATE) else emptyList()
         marks.clear()
+        clock = null
+        takeLive = false
+        clickBlip = null
+        _countIn.value = 0
         backingActive = false
         _backingPlaying.value = false
         _recording.value = false
@@ -178,26 +211,58 @@ class LiveSynth {
         }
         val voices = ArrayList<Voice>()
         val byKey = HashMap<Int, Voice>()
+        val repeaters = ArrayList<Repeater>()
         val pcm = ShortArray(CHUNK * 2)
         val mono = ShortArray(CHUNK)
         try {
             track.play()
+            fun strike(midi: Int, velocity: Float) {
+                synchronized(lock) { markFrame()?.let { marks.add(KeyMark(true, midi, velocity, it)) } }
+                byKey.remove(midi)?.release()
+                if (voices.size >= MAX_VOICES) voices.removeAt(0).release()
+                val v = sound.voice(midi, velocity, RATE)
+                voices.add(v)
+                byKey[midi] = v
+            }
             while (running) {
                 // keys pressed and let go since the last chunk
                 while (true) {
                     val e = queue.poll() ?: break
-                    synchronized(lock) { if (writer != null) marks.add(KeyMark(e.on, e.midi, e.velocity, framesRecorded)) }
                     if (e.on) {
+                        repeaters.removeAll { it.midi == e.midi }
+                        strike(e.midi, e.velocity)
+                        if (e.repeatMs > 0) repeaters.add(Repeater(e.midi, e.velocity, e.repeatMs * RATE / 1000.0, e.repeatMs * RATE / 1000.0))
+                    } else {
+                        repeaters.removeAll { it.midi == e.midi }
+                        synchronized(lock) { markFrame()?.let { marks.add(KeyMark(false, e.midi, 0f, it)) } }
                         byKey.remove(e.midi)?.release()
-                        if (voices.size >= MAX_VOICES) voices.removeAt(0).release()
-                        val v = sound.voice(e.midi, e.velocity, RATE)
-                        voices.add(v)
-                        byKey[e.midi] = v
-                    } else byKey.remove(e.midi)?.release()
+                    }
                 }
+                // keys held down that keep striking
+                for (r in repeaters) {
+                    r.untilNext -= CHUNK
+                    while (r.untilNext <= 0.0) { strike(r.midi, r.velocity); r.untilNext += r.period }
+                }
+                var takeFrom = 0
                 synchronized(lock) {
                     val b = backing
                     for (i in 0 until CHUNK) {
+                        // the click: heard on its beats, and the recording starts on the first beat after the count-in
+                        var click = 0f
+                        clock?.let { c ->
+                            val f = c.next()
+                            if (f and RecordClock.CLICK != 0) {
+                                clickBlip = if (f and RecordClock.ACCENT != 0) ACCENT_BLIP else NORMAL_BLIP
+                                clickPos = 0
+                                _countIn.value = c.countInLeft
+                            }
+                            if (f and RecordClock.START != 0 && !takeLive) {
+                                takeLive = true
+                                takeFrom = i
+                                backing?.let { backingFrame = 0; backingActive = true; _backingPlaying.value = true }
+                            }
+                        }
+                        clickBlip?.let { blip -> if (clickPos < blip.size) click = blip[clickPos++] else clickBlip = null }
                         var played = 0f
                         for (v in voices) played += v.next()
                         var bl = 0f
@@ -213,16 +278,20 @@ class LiveSynth {
                             }
                         }
                         val centre = tanh(played * 1.6f)
-                        pcm[2 * i] = toPcm(centre + bl)
-                        pcm[2 * i + 1] = toPcm(centre + br)
+                        pcm[2 * i] = toPcm(centre + bl + click)
+                        pcm[2 * i + 1] = toPcm(centre + br + click)
                         mono[i] = toPcm(centre)
                     }
                     val report = ++ticks % REPORT_EVERY == 0
                     if (b != null && report) _backingMs.value = backingFrame * 1000 / RATE
                     writer?.let { w ->
-                        w.write(mono, CHUNK)
-                        framesRecorded += CHUNK
-                        if (report) _recordedMs.value = w.bytesWritten / 2 * 1000 / RATE
+                        if (takeLive) {
+                            // a recording that starts partway through this chunk keeps only the samples from there on
+                            val n = CHUNK - takeFrom
+                            if (takeFrom == 0) w.write(mono, CHUNK) else w.write(mono.copyOfRange(takeFrom, CHUNK), n)
+                            framesRecorded += n
+                            if (report) _recordedMs.value = w.bytesWritten / 2 * 1000 / RATE
+                        }
                     }
                 }
                 voices.removeAll { it.done }
@@ -241,6 +310,17 @@ class LiveSynth {
         }
     }
 
+    /**
+     * Where a key struck now belongs in the recording (call under [lock]): the frame it is at while recording; before the start, with a count-in
+     * going, a little before frame 0 (only in the last moments, so idle taps while counting in are not kept); otherwise nowhere.
+     */
+    private fun markFrame(): Long? {
+        if (writer == null) return null
+        if (takeLive) return framesRecorded
+        val toStart = clock?.framesToStart() ?: return null
+        return if (toStart <= PRE_ROLL_FRAMES) -toStart.toLong() else null
+    }
+
     private fun toPcm(x: Float): Short = (Mixdown.softLimit(x) * 32767f).toInt().coerceIn(-32768, 32767).toShort()
 
     companion object {
@@ -250,5 +330,11 @@ class LiveSynth {
 
         /** The clock the screen shows is refreshed every this many chunks (8 x 4 ms = about 32 ms). */
         private const val REPORT_EVERY = 8
+
+        /** How long before the first beat a key struck still counts as part of the recording: 140 ms. */
+        private const val PRE_ROLL_FRAMES = RATE * 14 / 100
+
+        private val NORMAL_BLIP = RecordClock.blip(RATE, 1175.0)
+        private val ACCENT_BLIP = RecordClock.blip(RATE, 1760.0)
     }
 }

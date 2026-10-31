@@ -62,6 +62,7 @@ import androidx.compose.ui.text.input.TextFieldValue
 import androidx.compose.ui.unit.dp
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import com.naryzach.pocketstudio.audio.Loops
+import com.naryzach.pocketstudio.data.ChordOption
 import com.naryzach.pocketstudio.music.ChordVoicing
 import com.naryzach.pocketstudio.ui.containerViewModel
 import kotlin.math.ceil
@@ -242,7 +243,7 @@ private fun StyleRow(style: Loops.Style, playing: Boolean, enabled: Boolean, onP
 }
 
 @Composable
-private fun TypeChordsDialog(initial: String, onUse: (String) -> Unit, onDismiss: () -> Unit) {
+internal fun TypeChordsDialog(initial: String, onUse: (String) -> Unit, onDismiss: () -> Unit, label: String = "One chord a bar") {
     // the chords already there are selected, so typing replaces them; the keyboard is up straight away
     var text by remember { mutableStateOf(TextFieldValue(initial, TextRange(0, initial.length))) }
     val focus = remember { FocusRequester() }
@@ -257,7 +258,7 @@ private fun TypeChordsDialog(initial: String, onUse: (String) -> Unit, onDismiss
                 LaunchedEffect(Unit) { runCatching { focus.requestFocus() } }
                 OutlinedTextField(
                     value = text, onValueChange = { text = it }, singleLine = true, modifier = Modifier.focusRequester(focus),
-                    label = { Text("One chord a bar") }, placeholder = { Text("Am F C G") },
+                    label = { Text(label) }, placeholder = { Text("Am F C G") },
                 )
                 if (unknown.isNotEmpty()) Text("Not a chord: ${unknown.joinToString(" ")}", style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.error)
                 else Hint("Spaces or commas between them, for example Am F C G7.")

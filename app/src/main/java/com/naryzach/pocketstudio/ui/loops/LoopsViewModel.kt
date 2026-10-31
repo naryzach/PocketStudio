@@ -7,9 +7,9 @@ import com.naryzach.pocketstudio.audio.Loops
 import com.naryzach.pocketstudio.audio.SoundPreview
 import com.naryzach.pocketstudio.audio.Synth
 import com.naryzach.pocketstudio.audio.WavWriter
+import com.naryzach.pocketstudio.data.ChordOption
+import com.naryzach.pocketstudio.data.ChordSources
 import com.naryzach.pocketstudio.data.db.IdeaEntity
-import com.naryzach.pocketstudio.music.ChordVoicing
-import com.naryzach.pocketstudio.music.Chords
 import com.naryzach.pocketstudio.music.MidiCodec
 import com.naryzach.pocketstudio.music.MusicKey
 import com.naryzach.pocketstudio.music.Theory
@@ -25,9 +25,6 @@ import kotlinx.coroutines.flow.stateIn
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
 import java.io.File
-
-/** A set of chords the loops can follow, with where it came from ("From the lyrics", "Pop in C"). */
-class ChordOption(val label: String, val chords: List<String>)
 
 /** The loops screen of one session: the tempo, length and chords the loops are made for, hearing one, and adding one to the mix. */
 class LoopsViewModel(private val c: AppContainer, val ideaId: String) : ViewModel() {
@@ -57,24 +54,16 @@ class LoopsViewModel(private val c: AppContainer, val ideaId: String) : ViewMode
             val i = idea.filterNotNull().first()
             bpm.value = (i.bpm.takeIf { it > 0 } ?: c.settings.current.bpm).coerceIn(Loops.MIN_BPM, Loops.MAX_BPM)
             val key = MusicKey.parse(i.musicalKey) ?: MusicKey.parse(c.settings.current.theoryKey) ?: MusicKey(0, false)
-            options.value = chordOptions(i, key)
+            options.value = ChordSources.options(i, key)
             options.value.firstOrNull()?.let { choose(it) }
         }
-    }
-
-    private fun chordOptions(i: IdeaEntity, key: MusicKey): List<ChordOption> = buildList {
-        val fromLyrics = Chords.chordsIn(i.lyrics).filter { ChordVoicing.parts(it) != null }.take(8)
-        if (fromLyrics.isNotEmpty()) add(ChordOption("From the lyrics", fromLyrics))
-        val chosen = i.chordSet.split(' ').filter { it.isNotBlank() && ChordVoicing.parts(it) != null }
-        if (chosen.isNotEmpty() && chosen != fromLyrics) add(ChordOption("Chosen for this session", chosen))
-        Theory.PROGRESSIONS.filter { it.minor == key.minor }.forEach { p -> add(ChordOption("${p.name} in ${key.name}", Theory.resolveAll(key, p.steps))) }
     }
 
     fun choose(option: ChordOption) = setChords(option.chords, option.label)
 
     /** Chords typed in: split on spaces, commas and bars; anything that is not a chord is left out. */
     fun chooseTyped(text: String) {
-        val tokens = text.split(Regex("[\\s,|]+")).filter { it.isNotBlank() && ChordVoicing.parts(it) != null }
+        val tokens = ChordSources.parseTyped(text)
         if (tokens.isNotEmpty()) setChords(tokens, "Your chords")
     }
 

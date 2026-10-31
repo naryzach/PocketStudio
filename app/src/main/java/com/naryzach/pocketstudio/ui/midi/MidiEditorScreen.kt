@@ -390,8 +390,9 @@ private fun KeyBlack(midi: Int) = Math.floorMod(midi, 12) in intArrayOf(1, 3, 6,
 
 private fun drumColor(midi: Int): Color = when (DrumKit.kindOf(midi)) {
     DrumKit.Kind.CRASH, DrumKit.Kind.RIDE, DrumKit.Kind.CLOSED_HAT, DrumKit.Kind.OPEN_HAT -> Color(0xFFC9962B)
-    DrumKit.Kind.TOM -> Color(0xFF1F6F6B)
-    DrumKit.Kind.SNARE -> Color(0xFF5B6B8C)
+    DrumKit.Kind.TOM, DrumKit.Kind.CONGA -> Color(0xFF1F6F6B)
+    DrumKit.Kind.COWBELL, DrumKit.Kind.TAMBOURINE, DrumKit.Kind.SHAKER -> Color(0xFFA8731F)
+    DrumKit.Kind.SNARE, DrumKit.Kind.RIM -> Color(0xFF5B6B8C)
     DrumKit.Kind.KICK -> Color(0xFFB4532A)
     DrumKit.Kind.CLAP -> Color(0xFF7C5CE0)
 }

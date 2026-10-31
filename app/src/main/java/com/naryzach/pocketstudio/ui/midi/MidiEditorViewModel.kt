@@ -65,7 +65,11 @@ class MidiEditorViewModel(private val c: AppContainer, val takeId: String) : Vie
 
     /** The keys that get a row, top to bottom: the pads for a drum kit, otherwise every note from a little above to a little below what was played. */
     fun rows(): List<Int> {
-        if (sound.value == KeySound.DRUMS) return DrumKit.PADS.map { it.midi }
+        if (sound.value == KeySound.DRUMS) {
+            // the pads of the kit, and the other percussion only when the take has some
+            val played = notes.value.map { it.midi }.toSet()
+            return DrumKit.PADS.map { it.midi } + DrumKit.EXTRA.map { it.midi }.filter { it in played }
+        }
         val used = notes.value.map { it.midi }.ifEmpty { listOf(60) }
         var hi = (used.max() + 3).coerceAtMost(108)
         var lo = (used.min() - 3).coerceAtLeast(21)
