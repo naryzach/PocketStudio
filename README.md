@@ -4,9 +4,23 @@ A simple pocket studio for song ideas, for Android. Record singing and instrumen
 
 Kotlin, Jetpack Compose, Room. No account, no network use unless you set up a backup.
 
+<p>
+  <img src="store-assets/phone-screenshots/01-studio-mix.png" alt="Studio mix" width="200">
+  <img src="store-assets/phone-screenshots/02-song-builder.png" alt="Song builder" width="200">
+  <img src="store-assets/phone-screenshots/05-lyrics-and-chords.png" alt="Lyrics and chords" width="200">
+  <img src="store-assets/phone-screenshots/06-sheet-music.png" alt="Sheet music" width="200">
+  <img src="store-assets/phone-screenshots/07-circle-of-fifths.png" alt="Circle of fifths" width="200">
+  <img src="store-assets/phone-screenshots/08-note-editor.png" alt="Piano roll note editor" width="200">
+</p>
+
+<p>
+  <img src="store-assets/phone-screenshots/03-piano-landscape.png" alt="Piano" width="300">
+  <img src="store-assets/phone-screenshots/04-drum-kit-landscape.png" alt="Drum kit" width="300">
+</p>
+
 ## How it is laid out
 
-A bar at the bottom with **Sessions · Tuner · ● Record · Chords · Studio**. The red record circle sits half above the bar. Settings is the gear on the Sessions screen: one scrollable page in sections, with Backup and Trash just above Storage & about. Rarely-used options elsewhere live in sections that start collapsed and say what they hold when closed.
+A bar at the bottom with **Sessions, Tuner, Record, Chords and Studio**. The red record circle sits half above the bar. Settings is the gear on the Sessions screen: one scrollable page in sections, with Backup and Trash just above Storage & about. Rarely-used options elsewhere live in sections that start collapsed and say what they hold when closed.
 
 - **Playing in the background**: while a take, the mix or the song plays, a notification shows its name and place with Pause / Play and Stop, and keeps the sound going when another app or the lock screen is in front. The first time something plays the app asks (once) for permission to show notifications.
 - **Sessions**: every idea holds its takes, lyrics, notes, tags, tempo and key. Search, favorites, trash with undo. Inside a session the tabs are Takes, Lyrics, Music and Notes; tempo, key and tags sit in a collapsed "Details" bar at the bottom (a small info line shows them under the title) and get out of the way while you type.
