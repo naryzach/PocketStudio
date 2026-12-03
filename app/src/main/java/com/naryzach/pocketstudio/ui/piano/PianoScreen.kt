@@ -300,7 +300,7 @@ private fun SoundPicker(current: KeySound, onPick: (KeySound) -> Unit) {
                 Text(
                     when (current) {
                         KeySound.GRAND -> "Grand"; KeySound.BRIGHT -> "Bright"; KeySound.SOFT -> "Soft"; KeySound.ELECTRIC -> "E-piano"
-                        KeySound.PAD -> "Pad"; KeySound.LEAD -> "Lead"; KeySound.ORGAN -> "Organ"; KeySound.DRUMS -> "Drums"
+                        KeySound.PAD -> "Pad"; KeySound.LEAD -> "Lead"; KeySound.ORGAN -> "Organ"; KeySound.BASS -> "Bass"; KeySound.DRUMS -> "Drums"
                     },
                     maxLines = 1,
                 )

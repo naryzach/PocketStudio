@@ -28,6 +28,8 @@ import com.naryzach.pocketstudio.ui.idea.IdeaScreen
 import com.naryzach.pocketstudio.ui.library.LibraryScreen
 import com.naryzach.pocketstudio.ui.library.TrashScreen
 import com.naryzach.pocketstudio.ui.midi.MidiEditorScreen
+import com.naryzach.pocketstudio.ui.loops.LoopsScreen
+import com.naryzach.pocketstudio.ui.pads.PadsScreen
 import com.naryzach.pocketstudio.ui.piano.PianoScreen
 import com.naryzach.pocketstudio.ui.record.RecordScreen
 import com.naryzach.pocketstudio.ui.settings.SettingsScreen
@@ -93,6 +95,8 @@ fun AppNav(quickRecordSignal: Int) {
                     onBack = { nav.popBackStack() },
                     onRecordLayer = { nav.navigate(recordRoute(it, auto = false)) { launchSingleTop = true } },
                     onOpenPiano = { nav.navigate("piano/$it") },
+                    onOpenLoops = { nav.navigate("loops/$it") },
+                    onOpenPads = { nav.navigate("pads/$it") },
                     onEditNotes = { nav.navigate("midi/$it") },
                 )
             }
@@ -130,6 +134,14 @@ fun AppNav(quickRecordSignal: Int) {
             composable("piano/{id}", arguments = listOf(navArgument("id") { type = NavType.StringType })) { entry ->
                 val id = entry.arguments?.getString("id") ?: return@composable
                 PianoScreen(ideaId = id, onBack = { nav.popBackStack() })
+            }
+            composable("loops/{id}", arguments = listOf(navArgument("id") { type = NavType.StringType })) { entry ->
+                val id = entry.arguments?.getString("id") ?: return@composable
+                LoopsScreen(ideaId = id, onBack = { nav.popBackStack() })
+            }
+            composable("pads/{id}", arguments = listOf(navArgument("id") { type = NavType.StringType })) { entry ->
+                val id = entry.arguments?.getString("id") ?: return@composable
+                PadsScreen(ideaId = id, onBack = { nav.popBackStack() })
             }
             composable("midi/{id}", arguments = listOf(navArgument("id") { type = NavType.StringType })) { entry ->
                 val id = entry.arguments?.getString("id") ?: return@composable

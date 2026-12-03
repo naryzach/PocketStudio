@@ -184,11 +184,23 @@ object Theory {
 
 /** The notes of a chord as MIDI numbers for playing it: a bass note, then the chord close together above it. */
 object ChordVoicing {
+    /** What a chord is made of: its root (0..11), the note under it (the root, unless written over another, "C/G"), and the steps above the root. */
+    class Parts(val root: Int, val bass: Int, val intervals: List<Int>)
+
+    private fun intervalsOf(p: Chords.Parsed): List<Int>? {
+        val quality = ChordShapes.canonicalQuality(p.quality)
+        return ChordTheory.QUALITIES.firstOrNull { it.symbol == quality }?.intervals ?: if (quality == "dim7") listOf(0, 3, 6, 9) else null
+    }
+
+    /** The parts of [chord], or null when it isn't a chord this app knows. */
+    fun parts(chord: String): Parts? {
+        val p = Chords.parseChord(chord) ?: return null
+        return Parts(p.root, p.bass ?: p.root, intervalsOf(p) ?: return null)
+    }
+
     fun midis(chord: String): List<Int> {
         val p = Chords.parseChord(chord) ?: return emptyList()
-        val quality = ChordShapes.canonicalQuality(p.quality)
-        val intervals = ChordTheory.QUALITIES.firstOrNull { it.symbol == quality }?.intervals
-            ?: if (quality == "dim7") listOf(0, 3, 6, 9) else return emptyList()
+        val intervals = intervalsOf(p) ?: return emptyList()
         val base = 48 + p.root
         // a note written below the one before it (the 9th of an add9) is the same note an octave up
         var previous = -1

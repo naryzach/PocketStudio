@@ -11,7 +11,7 @@ Last checked 2026-10-16. Everything below was verified on this project unless it
 | Toolchain | Gradle 9.6.0, AGP 9.4.1, Kotlin 2.2.10, KSP 2.3.6, Room 2.8.5 (Room 2.6.1 does not work with KSP 2.3: "unexpected jvm signature V") |
 | Release build | R8 shrinking and obfuscation on, resources shrunk. The APK is about 2 MB, the bundle about 5 MB |
 | Native code | One library (`libandroidx.graphics.path.so`, from Compose), already aligned for 16 KB memory pages, which Play requires |
-| Version | `versionCode 5`, `versionName 0.2.0` in `app/build.gradle.kts` (code 1 / 0.1.0 failed before the target SDK was 36; code 2 / 0.1.1 is the one Play reviewed). Raise the code again for any upload after this one |
+| Version | `versionCode 8`, `versionName 0.4.0` in `app/build.gradle.kts` (code 1 / 0.1.0 failed before the target SDK was 36; code 2 / 0.1.1 is the one Play reviewed; code 5 / 0.2.0 was the build before the song-builder crash fix; code 6 / 0.2.1 added Undo for silent breaks; code 7 / 0.3.0 added the Loops screen; code 8 / 0.4.0 added the pad grid). Raise the code again for any upload after this one |
 
 ## Signing
 
@@ -46,6 +46,19 @@ Quick checks on a build (run from this folder; `JAVA_HOME` must point at JDK 21)
 python tools\check_release.py app\build\outputs\apk\release\app-release.apk
 %ANDROID_HOME%\build-tools\36.0.0\apksigner.bat verify --print-certs app\build\outputs\apk\release\app-release.apk
 ```
+
+## Releases from Forgejo (no PC needed)
+
+A versioned release is made by the homelab runner, from any machine or phone:
+
+1. Raise `versionName` in `app/build.gradle.kts` (and `versionCode`), commit and push.
+2. Push a tag equal to it (`git tag v0.5.0 && git push forgejo v0.5.0`), or in the Forgejo web page use Releases > New release with a new tag `v0.5.0`.
+3. `.forgejo/workflows/release.yml` runs on the `linux` runner: unit tests, the release build (R8) and the debug build, then it signs and checks the certificate of both. Only if the certificate is the expected one does it publish `PocketStudio-0.5.0.apk`, `PocketStudio-0.5.0-debug.apk`, `PocketStudio-0.5.0-mapping.txt` and `SHA256SUMS` to the release of that tag. Older releases are never touched, and a plain push to `main` publishes nothing (`ci.yml` only tests and builds).
+4. To build a tag again (a failed run, or to add a file a newer workflow publishes), use Actions > Release > Run workflow and type the tag. Files of that version with the same names are replaced; nothing else is touched.
+
+The signing key is the Android debug key every sideloaded build has used (certificate SHA-256 `A4:5B:D1:A1:77:85:20:01:14:4E:C4:87:9E:3B:45:10:0E:F8:C0:79:D7:5D:E6:9B:07:AF:4D:6A:6E:D9:AB:84`), so a release installs over the copy already on the phone. It lives in the owner's Forgejo Actions secrets (Settings > Actions > Secrets, user level, shared by every app): `SIDELOAD_KEYSTORE_B64`, `SIDELOAD_KEYSTORE_PASSWORD`, `SIDELOAD_KEY_ALIAS`, `SIDELOAD_KEY_PASSWORD`. A secret cannot be read back, so keep the keystore file itself (`~/.android/debug.keystore`) somewhere safe too.
+
+Google Play is separate on purpose: the bundle for Play is signed with the upload key `pocket_studio.jks`, which stays with you and is not on the runner (Build > Generate Signed App Bundle).
 
 ## Play Console checklist
 

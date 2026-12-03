@@ -27,6 +27,9 @@ object SoundPreview {
         start(pcm, loop)
     }
 
+    /** Plays finished sound (mono, at the app's rate), going round and round when [loop]. */
+    suspend fun playPcm(pcm: ShortArray, loop: Boolean = false) = withContext(Dispatchers.Default) { start(pcm, loop) }
+
     private fun start(pcm: ShortArray, loop: Boolean) = synchronized(this) {
         stopLocked()
         if (pcm.isEmpty()) return@synchronized

@@ -3,10 +3,11 @@ package com.naryzach.pocketstudio.audio
 import kotlin.math.PI
 import kotlin.math.exp
 import kotlin.math.sin
+import kotlin.math.tanh
 
 /** The drums of the kit, and which key (General MIDI numbering) plays which. */
 object DrumKit {
-    enum class Kind { KICK, SNARE, CLOSED_HAT, OPEN_HAT, TOM, CRASH, RIDE, CLAP }
+    enum class Kind { KICK, SNARE, CLOSED_HAT, OPEN_HAT, TOM, CRASH, RIDE, CLAP, RIM, COWBELL, TAMBOURINE, SHAKER, CONGA }
 
     /** One pad on the screen: the key it sends, its name, and its drum. */
     class Pad(val midi: Int, val label: String, val kind: Kind)
@@ -16,23 +17,40 @@ object DrumKit {
     val BOTTOM = listOf(Pad(50, "Tom 1", Kind.TOM), Pad(47, "Tom 2", Kind.TOM), Pad(43, "Floor tom", Kind.TOM), Pad(38, "Snare", Kind.SNARE), Pad(36, "Kick", Kind.KICK))
     val PADS = TOP + BOTTOM
 
-    fun padFor(midi: Int): Pad? = PADS.firstOrNull { it.midi == midi }
+    /** The percussion that is not part of the kit on the piano screen but is on the pad grid. */
+    val EXTRA = listOf(
+        Pad(37, "Rim", Kind.RIM), Pad(56, "Cowbell", Kind.COWBELL), Pad(54, "Tambourine", Kind.TAMBOURINE),
+        Pad(70, "Shaker", Kind.SHAKER), Pad(63, "Conga high", Kind.CONGA), Pad(64, "Conga low", Kind.CONGA),
+    )
+
+    /** Every drum there is a sound for. */
+    val ALL = PADS + EXTRA
+
+    fun padFor(midi: Int): Pad? = ALL.firstOrNull { it.midi == midi }
 
     /** Any General MIDI drum number is some drum, so notes from other places still sound like something. */
     fun kindOf(midi: Int): Kind = when (midi) {
         35, 36 -> Kind.KICK
-        37, 38, 40 -> Kind.SNARE
+        38, 40 -> Kind.SNARE
+        37 -> Kind.RIM
         39 -> Kind.CLAP
         42, 44 -> Kind.CLOSED_HAT
         46 -> Kind.OPEN_HAT
         49, 52, 55, 57 -> Kind.CRASH
-        51, 53, 56, 59 -> Kind.RIDE
+        51, 53, 59 -> Kind.RIDE
+        54 -> Kind.TAMBOURINE
+        56 -> Kind.COWBELL
+        69, 70, 82 -> Kind.SHAKER
+        62, 63, 64 -> Kind.CONGA
         41, 43, 45, 47, 48, 50 -> Kind.TOM
         else -> if (midi < 36) Kind.KICK else Kind.TOM
     }
 
     /** The pitch a tom rings at, by key. */
     fun tomHz(midi: Int): Double = when (midi) { 41 -> 82.0; 43 -> 100.0; 45 -> 120.0; 47 -> 145.0; 48 -> 165.0; 50 -> 190.0; else -> 130.0 }
+
+    /** The pitch a conga rings at: the high one is a fourth or so above the low one. */
+    fun congaHz(midi: Int): Double = if (midi == 64) 215.0 else 320.0
 }
 
 /**
@@ -42,6 +60,8 @@ object DrumKit {
 class DrumVoice(midi: Int, velocity: Float, private val rate: Int) : Voice() {
     private val kind = DrumKit.kindOf(midi)
     private val tom = DrumKit.tomHz(midi)
+    private val conga = DrumKit.congaHz(midi)
+    private var phase2 = 0.0
     private val level = 0.35f + 0.65f * velocity.coerceIn(0.05f, 1f)
     private var seed = 0x9E3779B9.toInt() xor (midi * 7919)
     private var age = 0
@@ -53,6 +73,7 @@ class DrumVoice(midi: Int, velocity: Float, private val rate: Int) : Voice() {
     private val seconds = when (kind) {
         DrumKit.Kind.KICK -> 0.6; DrumKit.Kind.SNARE -> 0.45; DrumKit.Kind.CLOSED_HAT -> 0.16; DrumKit.Kind.OPEN_HAT -> 0.8
         DrumKit.Kind.TOM -> 0.75; DrumKit.Kind.CRASH -> 1.9; DrumKit.Kind.RIDE -> 1.5; DrumKit.Kind.CLAP -> 0.5
+        DrumKit.Kind.RIM -> 0.14; DrumKit.Kind.COWBELL -> 0.5; DrumKit.Kind.TAMBOURINE -> 0.5; DrumKit.Kind.SHAKER -> 0.22; DrumKit.Kind.CONGA -> 0.5
     }
     private val frames = (seconds * rate).toInt()
 
@@ -99,6 +120,30 @@ class DrumVoice(midi: Int, velocity: Float, private val rate: Int) : Voice() {
                 val burst = (0..2).sumOf { k -> if (t >= k * 0.011) exp(-(t - k * 0.011) / 0.006) else 0.0 }
                 bp * (burst * 1.2 + exp(-t / 0.1) * 0.7)
             }
+            DrumKit.Kind.RIM -> {
+                // a stick laid across the head and struck on the rim: a short woody knock and a click
+                sin(2 * PI * 455 * t) * exp(-t / 0.012) * 0.5 + sin(2 * PI * 1810 * t) * exp(-t / 0.005) * 0.3 + bright(n) * exp(-t / 0.006) * 0.45
+            }
+            DrumKit.Kind.COWBELL -> {
+                // two notes a fifth-ish apart, squared off a little, with a tick at the start
+                phase += 2 * PI * 587 / rate
+                phase2 += 2 * PI * 845 / rate
+                val bell = tanh(2.2 * (sin(phase) + sin(phase2)) * 0.5)
+                bell * (exp(-t / 0.075) * 0.55 + exp(-t / 0.4) * 0.12) + bright(n) * exp(-t / 0.002) * 0.15
+            }
+            DrumKit.Kind.TAMBOURINE -> {
+                val h = (n - lastNoise) * 0.5f; lastNoise = n
+                h * exp(-t / 0.075) * 0.5 + partials(t, JINGLE, 0.13) * 1.0 + sin(2 * PI * 310 * t) * exp(-t / 0.01) * 0.08
+            }
+            DrumKit.Kind.SHAKER -> {
+                // seeds rushing from one end of the shell to the other: noise that swells and falls
+                val h = (n - lastNoise) * 0.5f; lastNoise = n
+                h * (1.0 - exp(-t / 0.014)) * exp(-t / 0.055) * 1.5
+            }
+            DrumKit.Kind.CONGA -> {
+                phase += 2 * PI * conga * (1 + 0.22 * exp(-t / 0.018)) / rate
+                sin(phase) * exp(-t / 0.13) * 0.75 + sin(phase * 2.3) * exp(-t / 0.03) * 0.12 + bright(n) * exp(-t / 0.004) * 0.22
+            }
         }
         return (out * level).toFloat()
     }
@@ -112,5 +157,6 @@ class DrumVoice(midi: Int, velocity: Float, private val rate: Int) : Voice() {
         val METAL = doubleArrayOf(3180.0, 4560.0, 5890.0, 7320.0)
         val CYMBAL = doubleArrayOf(2870.0, 3980.0, 5260.0, 6670.0, 8140.0)
         val RIDE = doubleArrayOf(2480.0, 3510.0, 4730.0, 6240.0)
+        val JINGLE = doubleArrayOf(5830.0, 7240.0, 8650.0, 9710.0)
     }
 }

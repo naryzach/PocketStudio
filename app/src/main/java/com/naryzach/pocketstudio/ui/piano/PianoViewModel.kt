@@ -104,7 +104,7 @@ class PianoViewModel(private val c: AppContainer, val ideaId: String) : ViewMode
             // named for what was played: Piano 1, Synth 1, Drums 1
             val kind = when (sound) {
                 com.naryzach.pocketstudio.audio.KeySound.DRUMS -> "Drums"
-                com.naryzach.pocketstudio.audio.KeySound.PAD, com.naryzach.pocketstudio.audio.KeySound.LEAD, com.naryzach.pocketstudio.audio.KeySound.ORGAN -> "Synth"
+                com.naryzach.pocketstudio.audio.KeySound.PAD, com.naryzach.pocketstudio.audio.KeySound.LEAD, com.naryzach.pocketstudio.audio.KeySound.ORGAN, com.naryzach.pocketstudio.audio.KeySound.BASS -> "Synth"
                 else -> "Piano"
             }
             val n = c.repo.takesNow(ideaId).count { it.label.startsWith(kind) } + 1
