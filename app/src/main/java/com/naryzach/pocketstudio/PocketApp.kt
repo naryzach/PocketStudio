@@ -7,6 +7,7 @@ import com.naryzach.pocketstudio.audio.BackingPlayer
 import com.naryzach.pocketstudio.audio.ChordEar
 import com.naryzach.pocketstudio.audio.LiveSynth
 import com.naryzach.pocketstudio.audio.Metronome
+import com.naryzach.pocketstudio.audio.MidiOutputController
 import com.naryzach.pocketstudio.audio.PlaybackService
 import com.naryzach.pocketstudio.audio.PracticeClick
 import com.naryzach.pocketstudio.audio.RecordingController
@@ -48,6 +49,9 @@ class AppContainer(app: Application) {
 
     /** The on-screen piano's instrument, started and stopped by the piano screen. */
     val keys = LiveSynth()
+
+    /** Real-time MIDI output controller (USB/BLE MidiManager + FretPulse Wi-Fi UDP MIDI). */
+    val midiOut = MidiOutputController(app)
 
     /** The session the Studio tab is working on: set when a session is opened, or picked in the Studio itself. */
     val studioIdea = MutableStateFlow<String?>(null)

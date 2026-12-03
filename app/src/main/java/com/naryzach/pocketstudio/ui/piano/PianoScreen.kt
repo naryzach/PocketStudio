@@ -126,6 +126,9 @@ fun PianoScreen(ideaId: String, onBack: () -> Unit) {
     val container = rememberContainer()
     val vm = containerViewModel<PianoViewModel>(key = "piano-$ideaId") { PianoViewModel(it, ideaId) }
     val synth = container.keys
+    val midiOut = container.midiOut
+    val midiOutState by midiOut.state.collectAsStateWithLifecycle()
+    var showMidiOutSheet by remember { mutableStateOf(false) }
     val settings by container.settings.state.collectAsStateWithLifecycle()
     val idea by vm.idea.collectAsStateWithLifecycle()
     val notation by vm.notation.collectAsStateWithLifecycle()
@@ -178,9 +181,23 @@ fun PianoScreen(ideaId: String, onBack: () -> Unit) {
     val lit by remember(notation, settings.showNotesOnKeys) { derivedStateOf { if (settings.showNotesOnKeys && notation != NotationKind.OFF && playing) vm.litNotes(backingMs) else emptySet() } }
     val litColor = if (notation == NotationKind.TAB) TabLit else ScoreLit
 
-    fun press(midi: Int, velocity: Float) { synth.noteOn(midi, velocity); held = held + midi; lastShown = held; lastPad = midi }
-    fun release(midi: Int) { synth.noteOff(midi); held = held - midi }
-    fun releaseAll() { held.forEach { synth.noteOff(it) }; held = emptySet() }
+    fun press(midi: Int, velocity: Float) {
+        if (!midiOutState.muteLocalAudio) synth.noteOn(midi, velocity)
+        midiOut.noteOn(midi, velocity, channelOverride = if (drums) 10 else null)
+        held = held + midi; lastShown = held; lastPad = midi
+    }
+    fun release(midi: Int) {
+        synth.noteOff(midi)
+        midiOut.noteOff(midi, channelOverride = if (drums) 10 else null)
+        held = held - midi
+    }
+    fun releaseAll() {
+        held.forEach {
+            synth.noteOff(it)
+            midiOut.noteOff(it, channelOverride = if (drums) 10 else null)
+        }
+        held = emptySet()
+    }
 
     Surface(Modifier.fillMaxSize(), color = MaterialTheme.colorScheme.surface) {
         Box(Modifier.fillMaxSize().windowInsetsPadding(WindowInsets.safeDrawing)) {
@@ -218,6 +235,11 @@ fun PianoScreen(ideaId: String, onBack: () -> Unit) {
                     )
                 }
                 SoundPicker(settings.keySound) { s -> container.settings.update { it.copy(keySound = s) } }
+                FilterChip(
+                    selected = midiOutState.isConnected,
+                    onClick = { showMidiOutSheet = true },
+                    label = { Text(if (midiOutState.isConnected) "MIDI Out ●" else "MIDI Out", maxLines = 1) },
+                )
                 Spacer(Modifier.weight(1f))
                 if (drums) DrumWindow(lastPad?.let { com.naryzach.pocketstudio.audio.DrumKit.padFor(it)?.label }, held.isNotEmpty())
                 else ChordWindow(
@@ -243,6 +265,9 @@ fun PianoScreen(ideaId: String, onBack: () -> Unit) {
             }
         }
         SnackbarHost(snackbar, Modifier.align(Alignment.BottomCenter).padding(bottom = 12.dp))
+        }
+        if (showMidiOutSheet) {
+            MidiOutSheet(controller = midiOut, onDismiss = { showMidiOutSheet = false })
         }
     }
 }
