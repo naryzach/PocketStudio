@@ -12,6 +12,7 @@ public struct SessionsView: View {
     @State private var selectedTag: String? = nil
     @State private var showSettings = false
     @State private var showTrash = false
+    @State private var showMidiController = false
     @State private var selectedIdea: Idea? = nil
 
     public init() {}
@@ -153,6 +154,13 @@ public struct SessionsView: View {
             ToolbarItem(placement: .navigationBarTrailing) {
                 HStack(spacing: 12) {
                     Button {
+                        showMidiController = true
+                    } label: {
+                        Image(systemName: "antenna.radiowaves.left.and.right")
+                    }
+                    .accessibilityLabel("MIDI Out")
+
+                    Button {
                         showTrash = true
                     } label: {
                         Image(systemName: "trash")
@@ -171,6 +179,11 @@ public struct SessionsView: View {
         .sheet(isPresented: $showSettings) {
             NavigationStack {
                 SettingsView()
+            }
+        }
+        .sheet(isPresented: $showMidiController) {
+            NavigationStack {
+                MidiControllerView()
             }
         }
         .sheet(isPresented: $showTrash) {

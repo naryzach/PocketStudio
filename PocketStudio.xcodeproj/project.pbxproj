@@ -39,6 +39,8 @@
 		A1000023 /* TheoryView.swift in Sources */ = {isa = PBXBuildFile; fileRef = B1000023 /* TheoryView.swift */; };
 		A1000024 /* TrashView.swift in Sources */ = {isa = PBXBuildFile; fileRef = B1000024 /* TrashView.swift */; };
 		A1000025 /* SoundPreview.swift in Sources */ = {isa = PBXBuildFile; fileRef = B1000025 /* SoundPreview.swift */; };
+		A1000026 /* MidiOutputEngine.swift in Sources */ = {isa = PBXBuildFile; fileRef = B1000026 /* MidiOutputEngine.swift */; };
+		A1000027 /* MidiControllerView.swift in Sources */ = {isa = PBXBuildFile; fileRef = B1000027 /* MidiControllerView.swift */; };
 /* End PBXBuildFile section */
 
 /* Begin PBXFileReference section */
@@ -75,6 +77,8 @@
 		B1000023 /* TheoryView.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = Views/TheoryView.swift; sourceTree = "<group>"; };
 		B1000024 /* TrashView.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = Views/TrashView.swift; sourceTree = "<group>"; };
 		B1000025 /* SoundPreview.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = Audio/SoundPreview.swift; sourceTree = "<group>"; };
+		B1000026 /* MidiOutputEngine.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = Midi/MidiOutputEngine.swift; sourceTree = "<group>"; };
+		B1000027 /* MidiControllerView.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = Views/MidiControllerView.swift; sourceTree = "<group>"; };
 /* End PBXFileReference section */
 
 /* Begin PBXFrameworksBuildPhase section */
@@ -128,6 +132,7 @@
 				B1000009 /* ChordsHomeView.swift */,
 				B1000023 /* TheoryView.swift */,
 				B1000024 /* TrashView.swift */,
+				B1000027 /* MidiControllerView.swift */,
 				B100000A /* SettingsView.swift */,
 			);
 			name = PocketStudioApp;
@@ -157,6 +162,7 @@
 				B1000021 /* MidiTake.swift */,
 				B1000022 /* StudioRepository.swift */,
 				B1000025 /* SoundPreview.swift */,
+				B1000026 /* MidiOutputEngine.swift */,
 			);
 			name = PocketStudioKit;
 			path = PocketStudioKit;
@@ -251,6 +257,8 @@
 				A1000023 /* TheoryView.swift in Sources */,
 				A1000024 /* TrashView.swift in Sources */,
 				A1000025 /* SoundPreview.swift in Sources */,
+				A1000026 /* MidiOutputEngine.swift in Sources */,
+				A1000027 /* MidiControllerView.swift in Sources */,
 			);
 			runOnlyForDeploymentPostprocessing = 0;
 		};
@@ -317,6 +325,7 @@
 				GENERATE_INFOPLIST_FILE = YES;
 				INFOPLIST_KEY_CFBundleDisplayName = PocketStudio;
 				INFOPLIST_KEY_NSMicrophoneUsageDescription = "PocketStudio needs microphone access to record audio and tune your instruments.";
+				INFOPLIST_KEY_NSLocalNetworkUsageDescription = "PocketStudio uses your local Wi-Fi network to stream low-latency MIDI to Woodshed and Network MIDI computers.";
 				INFOPLIST_KEY_UIApplicationSceneManifest_Generation = YES;
 				INFOPLIST_KEY_UILaunchScreen_Generation = YES;
 				INFOPLIST_KEY_UIRequiresFullScreen = YES;
@@ -342,6 +351,7 @@
 				GENERATE_INFOPLIST_FILE = YES;
 				INFOPLIST_KEY_CFBundleDisplayName = PocketStudio;
 				INFOPLIST_KEY_NSMicrophoneUsageDescription = "PocketStudio needs microphone access to record audio and tune your instruments.";
+				INFOPLIST_KEY_NSLocalNetworkUsageDescription = "PocketStudio uses your local Wi-Fi network to stream low-latency MIDI to Woodshed and Network MIDI computers.";
 				INFOPLIST_KEY_UIApplicationSceneManifest_Generation = YES;
 				INFOPLIST_KEY_UILaunchScreen_Generation = YES;
 				INFOPLIST_KEY_UIRequiresFullScreen = YES;

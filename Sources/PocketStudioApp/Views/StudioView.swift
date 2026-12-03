@@ -14,6 +14,7 @@ public struct StudioView: View {
     @State private var isSongBuilder: Bool = false
     @State private var speedIndex: Int = 2
     @State private var showInstrument = false
+    @State private var showMidiController = false
     @State private var snapMode: Snap = .bar
     @State private var isPlaying: Bool = false
     @State private var playheadMs: Int64 = 0
@@ -85,6 +86,11 @@ public struct StudioView: View {
                 InstrumentView()
             }
         }
+        .sheet(isPresented: $showMidiController) {
+            NavigationStack {
+                MidiControllerView()
+            }
+        }
         .onAppear {
             if selectedIdeaId == nil {
                 selectedIdeaId = initialIdeaId ?? state.activeIdeaId
@@ -132,14 +138,25 @@ public struct StudioView: View {
             Spacer()
 
             if !isSongBuilder {
-                Button {
-                    showInstrument = true
-                } label: {
-                    Label("Piano / Kit", systemImage: "pianokeys")
-                        .font(.caption)
-                        .bold()
+                HStack(spacing: 8) {
+                    Button {
+                        showMidiController = true
+                    } label: {
+                        Label("MIDI Out", systemImage: "antenna.radiowaves.left.and.right")
+                            .font(.caption)
+                            .bold()
+                    }
+                    .buttonStyle(.bordered)
+
+                    Button {
+                        showInstrument = true
+                    } label: {
+                        Label("Piano / Kit", systemImage: "pianokeys")
+                            .font(.caption)
+                            .bold()
+                    }
+                    .buttonStyle(.borderedProminent)
                 }
-                .buttonStyle(.borderedProminent)
             }
         }
         .padding(.horizontal, 16)
@@ -737,7 +754,10 @@ public struct InstrumentView: View {
                             let midi = baseMidi + whiteKeyIndices[idx]
                             let isPressed = pressedKey == midi
                             Button {
-                                SoundPreview.shared.playMidi(midi, instrument: selectedSound)
+                                if !MidiOutputEngine.shared.muteLocalAudio {
+                                    SoundPreview.shared.playMidi(midi, instrument: selectedSound)
+                                }
+                                MidiOutputEngine.shared.sendNoteOn(note: midi)
                                 flashKey(midi)
                             } label: {
                                 RoundedRectangle(cornerRadius: 4)
@@ -758,7 +778,10 @@ public struct InstrumentView: View {
                         let isPressed = pressedKey == midi
                         let xOffset = CGFloat(item.whiteIdx) * 38.0 + 24.0
                         Button {
-                            SoundPreview.shared.playMidi(midi, instrument: selectedSound)
+                            if !MidiOutputEngine.shared.muteLocalAudio {
+                                SoundPreview.shared.playMidi(midi, instrument: selectedSound)
+                            }
+                            MidiOutputEngine.shared.sendNoteOn(note: midi)
                             flashKey(midi)
                         } label: {
                             RoundedRectangle(cornerRadius: 3)
@@ -777,7 +800,8 @@ public struct InstrumentView: View {
 
     private func flashKey(_ midi: Int) {
         pressedKey = midi
-        DispatchQueue.main.asyncAfter(deadline: .now() + 0.15) {
+        DispatchQueue.main.asyncAfter(deadline: .now() + 0.18) {
+            MidiOutputEngine.shared.sendNoteOff(note: midi)
             if pressedKey == midi {
                 pressedKey = nil
             }
@@ -812,9 +836,13 @@ public struct InstrumentView: View {
     private func drumPadButton(_ pad: DrumKit.Pad) -> some View {
         let isHit = hitPadMidi == pad.midi
         return Button {
-            SoundPreview.shared.playDrum(pad.midi)
+            if !MidiOutputEngine.shared.muteLocalAudio {
+                SoundPreview.shared.playDrum(pad.midi)
+            }
+            MidiOutputEngine.shared.sendNoteOn(note: pad.midi, channel: 10)
             hitPadMidi = pad.midi
             DispatchQueue.main.asyncAfter(deadline: .now() + 0.15) {
+                MidiOutputEngine.shared.sendNoteOff(note: pad.midi, channel: 10)
                 if hitPadMidi == pad.midi {
                     hitPadMidi = nil
                 }
