@@ -160,25 +160,26 @@ fun TheorySection(onShowChord: (String) -> Unit, onOpenIdea: (String) -> Unit = 
 private fun ListenCard(onShowChord: (String) -> Unit) {
     val container = rememberContainer()
     val ear = container.ear
+    val earOwner = remember { Any() }
     val heard by ear.heard.collectAsStateWithLifecycle()
     val notes by ear.notes.collectAsStateWithLifecycle()
+    val listening by ear.listening.collectAsStateWithLifecycle()
     val session by container.recording.session.collectAsStateWithLifecycle()
-    var listening by rememberSaveable { mutableStateOf(false) }
     var error by remember { mutableStateOf<String?>(null) }
     val recording = session.phase != RecPhase.IDLE
 
     val permission = rememberLauncherForActivityResult(ActivityResultContracts.RequestPermission()) { granted ->
-        if (granted) { error = ear.start(); listening = error == null } else { error = "Microphone permission is needed to listen."; listening = false }
+        error = if (granted) ear.start(earOwner) else "Microphone permission is needed to listen."
     }
     fun begin() {
         if (recording) return
-        if (ear.hasPermission()) { error = ear.start(); listening = error == null } else permission.launch(Manifest.permission.RECORD_AUDIO)
+        if (ear.hasPermission()) error = ear.start(earOwner) else permission.launch(Manifest.permission.RECORD_AUDIO)
     }
-    fun end() { ear.stop(); listening = false }
+    fun end() { ear.stop(earOwner) }
 
     Collapsible("What chord is this?", summary = "Listens and names it", stateKey = "theory-listen") {
         // listening stops when the card is closed or the tab is left
-        DisposableEffect(Unit) { onDispose { ear.stop() } }
+        DisposableEffect(Unit) { onDispose { ear.stop(earOwner) } }
         LaunchedEffect(recording) { if (recording && listening) end() }
         if (recording) Notice("A recording is in progress. Finish it before listening.")
         error?.let { Notice(it) }
@@ -641,7 +642,9 @@ private fun ScalesCard() {
 
     // practising by listening
     val reading by container.tuner.reading.collectAsStateWithLifecycle()
+    val tunerListening by container.tuner.listening.collectAsStateWithLifecycle()
     val session by container.recording.session.collectAsStateWithLifecycle()
+    val tunerOwner = remember { Any() }
     var practice by remember { mutableStateOf<ScalePractice?>(null) }
     var progress by remember { mutableIntStateOf(0) }
     var wrong by remember { mutableStateOf<Int?>(null) }
@@ -649,7 +652,7 @@ private fun ScalesCard() {
     val recording = session.phase != RecPhase.IDLE
 
     val permission = rememberLauncherForActivityResult(ActivityResultContracts.RequestPermission()) { granted ->
-        if (granted) error = container.tuner.start() else error = "Microphone permission is needed to listen."
+        if (granted) error = container.tuner.start(tunerOwner) else error = "Microphone permission is needed to listen."
         if (error == null) { practice = ScalePractice(Scales.run(rootPc, scale, both)); progress = 0; wrong = null }
     }
     fun beginPractice() {
@@ -657,10 +660,19 @@ private fun ScalesCard() {
         if (recording) return
         stopPreview()
         if (!container.tuner.hasPermission()) { permission.launch(Manifest.permission.RECORD_AUDIO); return }
-        error = container.tuner.start()
+        error = container.tuner.start(tunerOwner)
         if (error == null) { practice = ScalePractice(Scales.run(rootPc, scale, both)); progress = 0; wrong = null }
     }
-    fun endPractice() { container.tuner.stop(); practice = null; wrong = null; heardMidi = null }
+    fun endPractice() { container.tuner.stop(tunerOwner); practice = null; wrong = null; heardMidi = null }
+    // if another listener (such as chord identification or recording) takes over the microphone, end scale practice
+    LaunchedEffect(tunerListening, recording) {
+        if ((recording || !container.tuner.isOwnedBy(tunerOwner)) && practice != null) {
+            if (recording) container.tuner.stop(tunerOwner)
+            practice = null
+            wrong = null
+            heardMidi = null
+        }
+    }
     // a new scale or root means starting the practice again
     LaunchedEffect(root, scaleId, both) {
         if (practice != null) endPractice()
@@ -686,13 +698,14 @@ private fun ScalesCard() {
             ScalePractice.Verdict.NONE -> Unit
         }
     }
-    DisposableEffect(Unit) { onDispose { container.tuner.stop(); SoundPreview.stop() } }
+    DisposableEffect(Unit) { onDispose { container.tuner.stop(tunerOwner); SoundPreview.stop() } }
 
     val displayMidi = activeMidi ?: heardMidi
     var rootMenuOpen by remember { mutableStateOf(false) }
     var scaleMenuOpen by remember { mutableStateOf(false) }
 
     Collapsible("Scales", summary = "$root ${scale.name}", stateKey = "theory-scales") {
+        DisposableEffect(Unit) { onDispose { endPractice(); stopPreview() } }
         Row(
             modifier = Modifier.fillMaxWidth(),
             horizontalArrangement = Arrangement.spacedBy(8.dp),

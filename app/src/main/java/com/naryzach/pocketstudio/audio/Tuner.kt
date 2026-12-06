@@ -101,15 +101,33 @@ class Tuner(private val context: Context) {
     private val _reading = MutableStateFlow<NoteReading?>(null)
     val reading: StateFlow<NoteReading?> = _reading.asStateFlow()
 
+    private val _listening = MutableStateFlow(false)
+    val listening: StateFlow<Boolean> = _listening.asStateFlow()
+
+    /** Optional hook to release any other microphone listener (such as [ChordEar]) before opening [AudioRecord]. */
+    var onBeforeStart: (() -> Unit)? = null
+
     @Volatile private var running = false
     private var thread: Thread? = null
+    private var currentOwner: Any? = null
 
     fun hasPermission() = ContextCompat.checkSelfPermission(context, android.Manifest.permission.RECORD_AUDIO) == PackageManager.PERMISSION_GRANTED
 
+    fun isOwnedBy(owner: Any): Boolean = running && currentOwner === owner
+
     /** Returns an error message, or null once listening. */
     @SuppressLint("MissingPermission")
-    fun start(): String? {
-        if (running) return null
+    @Synchronized
+    fun start(owner: Any? = null): String? {
+        onBeforeStart?.invoke()
+        if (running && thread?.isAlive == true) {
+            currentOwner = owner
+            _listening.value = true
+            return null
+        }
+        running = false
+        runCatching { thread?.join(500) }
+        thread = null
         if (!hasPermission()) return "Microphone permission is needed to tune."
         val rate = 44100
         val frame = 4096
@@ -121,7 +139,9 @@ class Tuner(private val context: Context) {
             return "Couldn't open the microphone: ${e.message ?: e.javaClass.simpleName}"
         }
         if (rec.state != AudioRecord.STATE_INITIALIZED) { rec.release(); return "Couldn't open the microphone. Is another app using it?" }
+        currentOwner = owner
         running = true
+        _listening.value = true
         rec.startRecording()
         thread = Thread({
             Process.setThreadPriority(Process.THREAD_PRIORITY_URGENT_AUDIO)
@@ -150,14 +170,20 @@ class Tuner(private val context: Context) {
                     _reading.value = Notes.fromFrequency(recent.sorted()[recent.size / 2])
                 }
             }
+            running = false
+            _listening.value = false
             runCatching { rec.stop() }
             rec.release()
         }, "pocketstudio-tuner").also { it.start() }
         return null
     }
 
-    fun stop() {
+    @Synchronized
+    fun stop(owner: Any? = null) {
+        if (owner != null && owner !== currentOwner) return
+        currentOwner = null
         running = false
+        _listening.value = false
         runCatching { thread?.join(1500) }
         thread = null
         _reading.value = null

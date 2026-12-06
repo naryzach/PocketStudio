@@ -64,6 +64,9 @@ class RecordingController(
     private var pendingOffsetMs = 0
     @Volatile private var token = 0
 
+    /** Optional hook to release any other microphone listener ([Tuner], [ChordEar]) before recording starts. */
+    var onBeforeStart: (() -> Unit)? = null
+
     val isBusy get() = _session.value.phase != RecPhase.IDLE
 
     /**
@@ -71,6 +74,7 @@ class RecordingController(
      */
     fun start(ideaId: String?, backingTakeIds: List<String> = emptyList()) {
         if (isBusy) return
+        onBeforeStart?.invoke()
         if (!capture.hasPermission()) {
             _session.value = RecSession(error = "Microphone permission is needed to record.")
             return

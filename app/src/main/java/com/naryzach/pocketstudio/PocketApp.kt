@@ -59,6 +59,15 @@ class AppContainer(app: Application) {
     val requestedChord = MutableStateFlow<String?>(null)
     val sync = SyncManager(app, db, settings, secrets, files)
     val recording = RecordingController(app, AudioCapture(app), Metronome(), repo, settings, files, scope, mix, BackingPlayer())
+
+    init {
+        tuner.onBeforeStart = { ear.stop() }
+        ear.onBeforeStart = { tuner.stop() }
+        recording.onBeforeStart = {
+            tuner.stop()
+            ear.stop()
+        }
+    }
 }
 
 class PocketApp : Application() {

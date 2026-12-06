@@ -75,16 +75,17 @@ fun TunerScreen() {
     // strings that have been in tune during this visit; leaving the tuner or changing the tuning starts again
     val tunedMarks = remember(tuning.id) { mutableStateListOf<Int>() }
     val streak = remember(tuning.id) { TuneStreak() }
+    val tunerOwner = remember { Any() }
 
     val permission = rememberLauncherForActivityResult(ActivityResultContracts.RequestPermission()) { granted ->
-        error = if (granted) tuner.start() else "Microphone permission is needed to tune."
+        error = if (granted) tuner.start(tunerOwner) else "Microphone permission is needed to tune."
     }
     // listen only while this screen is up, and never while a recording owns the microphone
     DisposableEffect(recording) {
         if (!recording) {
-            if (tuner.hasPermission()) error = tuner.start() else permission.launch(Manifest.permission.RECORD_AUDIO)
+            if (tuner.hasPermission()) error = tuner.start(tunerOwner) else permission.launch(Manifest.permission.RECORD_AUDIO)
         }
-        onDispose { tuner.stop() }
+        onDispose { tuner.stop(tunerOwner) }
     }
 
     Scaffold(topBar = { TopAppBar(title = { Text("Tuner") }) }) { padding ->
