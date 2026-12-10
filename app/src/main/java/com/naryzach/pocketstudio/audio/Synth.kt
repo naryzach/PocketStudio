@@ -134,7 +134,7 @@ class PluckVoice(midi: Int, velocity: Float, private val rate: Int, muted: Boole
         energyStep = exp(-1.0 / (tau * rate * 1.6)).toFloat()
         val rnd = Random(midi * 7919L + (velocity * 1000).toInt())
         val vel = velocity.coerceIn(0.05f, 1f)
-        // the pluck: noise, softened a little so it isn't a hiss, and centred so it has no thump
+        // the pluck: noise, softened a little so it isn't a hiss, and centered so it has no thump
         var prev = 0f
         var mean = 0f
         for (i in buffer.indices) {

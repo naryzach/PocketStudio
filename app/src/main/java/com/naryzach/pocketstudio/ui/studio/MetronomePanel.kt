@@ -48,7 +48,7 @@ import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
 import kotlin.math.roundToInt
 
-/** Tap-tempo maths: the tempo that fits taps made at [times] (ms), or null with fewer than two taps. */
+/** Tap-tempo math: the tempo that fits taps made at [times] (ms), or null with fewer than two taps. */
 internal fun tapTempo(times: List<Long>): Int? {
     if (times.size < 2) return null
     val avg = (times.last() - times.first()).toDouble() / (times.size - 1)

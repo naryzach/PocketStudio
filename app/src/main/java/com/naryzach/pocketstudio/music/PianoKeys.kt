@@ -37,7 +37,7 @@ class KeyboardGeometry(val lowMidi: Int, val octaves: Int, val width: Float, val
 
     val blacks: List<Black> = (lowMidi..topMidi).filter { isBlack(it) }.map { m ->
         val leftWhite = whites.indexOf(m - 1)
-        // real black keys are not all centred on the line between two white keys
+        // real black keys are not all centered on the line between two white keys
         val nudge = when (Math.floorMod(m, 12)) { 1 -> -0.08f; 3 -> 0.08f; 6 -> -0.1f; 10 -> 0.1f; else -> 0f }
         Black(m, (leftWhite + 1 + nudge) * keyWidth)
     }

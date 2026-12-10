@@ -63,7 +63,7 @@ class MixTest {
         assertEquals(48000, info.sampleRate)
         assertEquals(2, info.channels)
         assertEquals(1000L, info.durationMs)
-        // each mono layer is 0.707 per side at centre; two in phase add up to about 0.283
+        // each mono layer is 0.707 per side at center; two in phase add up to about 0.283
         val s = read(out())
         assertEquals(0.283f, peak(s, 0), 0.01f)
         assertEquals(peak(s, 0), peak(s, 1), 0.001f)

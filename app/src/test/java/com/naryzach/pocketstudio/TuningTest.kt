@@ -75,7 +75,7 @@ class TuningTest {
         // in drop D the low string is a whole tone lower, so 74 Hz is that string, not the E above
         val dropD = Tunings.find("guitar-drop-d", emptyList())
         assertEquals(0, Tunings.nearestString(dropD, 74f))
-        // the ukulele's G is the 440-ish A's neighbour, not the lowest string
+        // the ukulele's G is the 440-ish A's neighbor, not the lowest string
         val uke = Tunings.find("uke-standard", emptyList())
         assertEquals(0, Tunings.nearestString(uke, 392f))
         assertEquals(1, Tunings.nearestString(uke, 262f))

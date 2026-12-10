@@ -63,7 +63,7 @@ class ChromaAnalyzer(private val rate: Int, private val size: Int = 16384) {
     var bass = -1
         private set
 
-    /** How loud the sound was (RMS of the analysed samples). */
+    /** How loud the sound was (RMS of the analyzed samples). */
     var level = 0f
         private set
 
@@ -123,7 +123,7 @@ class ChromaAnalyzer(private val rate: Int, private val size: Int = 16384) {
                 if (under) { weight = OVERTONE_WEIGHT; break }
             }
             val pc = Math.floorMod(nearest, 12)
-            // peaks in tune count fully; the weight fades towards the edge of the note; higher peaks count a little less
+            // peaks in tune count fully; the weight fades toward the edge of the note; higher peaks count a little less
             val closeness = 1.0 - (off / 0.5).pow(2)
             out[pc] += peak.strength.pow(WEIGHT_POWER) * closeness * weight / (1.0 + (peak.freq / 1500.0).pow(2))
             if (peak.freq < BASS_HZ && peak.strength >= BASS_FLOOR && weight == 1.0 && peak.freq < bassFreq) { bassFreq = peak.freq; bassPc = pc }
@@ -175,7 +175,7 @@ object ChordMatcher {
         list
     }
 
-    /** The best few chords for [chroma], best first. [bass] (a pitch class, or -1) tips a close call towards the chord whose root is the lowest note. */
+    /** The best few chords for [chroma], best first. [bass] (a pitch class, or -1) tips a close call toward the chord whose root is the lowest note. */
     fun rank(chroma: DoubleArray, bass: Int = -1, limit: Int = 3): List<Candidate> {
         val norm = sqrt(chroma.sumOf { it * it })
         if (norm == 0.0) return emptyList()

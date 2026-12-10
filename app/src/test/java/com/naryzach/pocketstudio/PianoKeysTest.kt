@@ -56,7 +56,7 @@ class PianoKeysTest {
     }
 
     @Test
-    fun everyBlackKeyIsBetweenItsTwoWhiteNeighbours() {
+    fun everyBlackKeyIsBetweenItsTwoWhiteNeighbors() {
         for (b in three.blacks) {
             val left = three.whites.indexOf(b.midi - 1)
             assertTrue("midi ${b.midi}", b.centerX > three.whiteLeft(left) && b.centerX < three.whiteLeft(left + 2))

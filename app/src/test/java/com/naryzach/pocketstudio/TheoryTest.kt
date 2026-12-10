@@ -188,7 +188,7 @@ class TheoryTest {
         assertEquals(60, Scales.runMidis(c, Scales.find("major"), 60, down = false).first())
     }
 
-    // ---- practising a scale by listening ----------------------------------------------------------------------
+    // ---- practicing a scale by listening ----------------------------------------------------------------------
 
     @Test
     fun theNextNoteCountsOnceItHasBeenHeldAFewReadings() {

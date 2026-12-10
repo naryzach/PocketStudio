@@ -277,10 +277,10 @@ class LiveSynth {
                                 _backingPlaying.value = false
                             }
                         }
-                        val centre = tanh(played * 1.6f)
-                        pcm[2 * i] = toPcm(centre + bl + click)
-                        pcm[2 * i + 1] = toPcm(centre + br + click)
-                        mono[i] = toPcm(centre)
+                        val center = tanh(played * 1.6f)
+                        pcm[2 * i] = toPcm(center + bl + click)
+                        pcm[2 * i + 1] = toPcm(center + br + click)
+                        mono[i] = toPcm(center)
                     }
                     val report = ++ticks % REPORT_EVERY == 0
                     if (b != null && report) _backingMs.value = backingFrame * 1000 / RATE

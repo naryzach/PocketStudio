@@ -45,7 +45,7 @@ import kotlin.math.min
 
 private const val FLASH_MS = 280L
 
-/** The colours of the pads. They are the same in the light and dark themes, like the ivory of the piano keys. */
+/** The colors of the pads. They are the same in the light and dark themes, like the ivory of the piano keys. */
 internal fun toneColor(tone: Pads.Tone): Color = when (tone) {
     Pads.Tone.KICK -> Color(0xFFB4532A)
     Pads.Tone.SNARE -> Color(0xFF5B6B8C)
@@ -160,9 +160,9 @@ internal fun PadGrid(
             }
             val glow = glowOf(index)
             val base = toneColor(pad.tone)
-            val centre = Offset(left + w / 2, top + h / 2)
+            val center = Offset(left + w / 2, top + h / 2)
             val squash = 1f - 0.05f * glow
-            withTransform({ scale(squash, squash, centre) }) {
+            withTransform({ scale(squash, squash, center) }) {
                 // the pad stands a little above the surface: a darker edge under it
                 drawRoundRect(lerp(base, Color.Black, 0.35f), Offset(left, top + 3.dp.toPx()), Size(w, h), CornerRadius(radius))
                 drawRoundRect(lerp(base, Color.White, 0.5f * glow), Offset(left, top), Size(w, h), CornerRadius(radius))
@@ -174,10 +174,10 @@ internal fun PadGrid(
                 val big = measurer.measure(label, TextStyle(fontSize = letterPx.toSp(), fontWeight = FontWeight.Bold, color = textColor, textAlign = TextAlign.Center, lineHeight = (letterPx * 1.05f).toSp()), maxLines = 2)
                 val small = if (pad.sub.isEmpty()) null else measurer.measure(pad.sub, TextStyle(fontSize = (unit * 0.14f).toSp(), color = textColor.copy(alpha = 0.85f)), maxLines = 1)
                 val total = big.size.height + (small?.size?.height ?: 0)
-                var y = centre.y - total / 2f
-                drawText(big, topLeft = Offset(centre.x - big.size.width / 2f, y))
+                var y = center.y - total / 2f
+                drawText(big, topLeft = Offset(center.x - big.size.width / 2f, y))
                 y += big.size.height
-                small?.let { drawText(it, topLeft = Offset(centre.x - it.size.width / 2f, y)) }
+                small?.let { drawText(it, topLeft = Offset(center.x - it.size.width / 2f, y)) }
             }
         }
     }

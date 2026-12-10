@@ -207,7 +207,7 @@ private fun ListenCard(onShowChord: (String) -> Unit) {
     }
 }
 
-/** Twelve bars, one for each note, tallest where the sound is strongest; the notes of the named chord are coloured. */
+/** Twelve bars, one for each note, tallest where the sound is strongest; the notes of the named chord are colored. */
 @Composable
 private fun NoteBars(strength: DoubleArray, highlight: Set<Int>) {
     val measurer = rememberTextMeasurer()
@@ -265,7 +265,7 @@ private fun DegreeCard(roman: String, name: String, role: String, onHear: () -> 
     }
 }
 
-/** The wheel: majors round the outside, their relative minors inside; the key's own place and its neighbours (the chords of the key) are lit. */
+/** The wheel: majors round the outside, their relative minors inside; the key's own place and its neighbors (the chords of the key) are lit. */
 @Composable
 private fun CircleWheel(key: MusicKey, onPick: (MusicKey) -> Unit) {
     val measurer = rememberTextMeasurer()
@@ -640,7 +640,7 @@ private fun ScalesCard() {
         activeStepIndex = -1
     }
 
-    // practising by listening
+    // practicing by listening
     val reading by container.tuner.reading.collectAsStateWithLifecycle()
     val tunerListening by container.tuner.listening.collectAsStateWithLifecycle()
     val session by container.recording.session.collectAsStateWithLifecycle()

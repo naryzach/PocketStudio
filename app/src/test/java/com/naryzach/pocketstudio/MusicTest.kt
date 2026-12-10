@@ -77,7 +77,7 @@ class ChordTest {
     }
 
     @Test
-    fun headingsAndBlankLinesAreRecognised() {
+    fun headingsAndBlankLinesAreRecognized() {
         assertEquals(LyricLine.Heading("Pre-chorus"), Chords.parseLine("  [Pre-chorus] "))
         assertEquals(LyricLine.Blank, Chords.parseLine("   "))
         val chordsOnly = Chords.parseLine("[Am] [G] [C]") as LyricLine.Words

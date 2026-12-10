@@ -154,7 +154,7 @@ class Metronome {
 
     /**
      * Calls [onBeat] for each beat at the moment it is heard. When the first beat is heard is guessed from when it was handed to the
-     * speaker plus a typical output delay, then pulled towards what the speaker's timestamp says, but only while that is believable:
+     * speaker plus a typical output delay, then pulled toward what the speaker's timestamp says, but only while that is believable:
      * a timestamp that disagrees with the guess by more than a fraction of a beat is ignored instead of being trusted.
      */
     private fun announce(

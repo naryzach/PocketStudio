@@ -89,7 +89,7 @@ class RecordingController(
             _session.value = RecSession(phase = RecPhase.PREPARING, ideaId = ideaId, backingCount = backingTakeIds.size)
             scope.launch {
                 val rendered = mix.render(ideaId, backingTakeIds, withSettings = false, name = "backing")
-                if (myToken != token) return@launch // cancelled while preparing
+                if (myToken != token) return@launch // canceled while preparing
                 if (rendered == null) {
                     RecordingService.stop(context)
                     _session.value = RecSession(error = "Couldn't prepare the backing track. Is one of those takes missing from the phone?")

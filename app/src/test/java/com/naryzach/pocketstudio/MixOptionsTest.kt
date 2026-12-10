@@ -88,7 +88,7 @@ class MixOptionsTest {
             assertTrue(Mixdown.render(listOf(src), full, 0, MixTone(100)))
             assertTrue(Mixdown.render(listOf(src), half, 0, MixTone(50)))
             assertTrue(Mixdown.render(listOf(src), louder, 0, MixTone(150)))
-            // (a centred mono layer sits 3 dB down on each side, so compare with the 100% render rather than the source)
+            // (a centered mono layer sits 3 dB down on each side, so compare with the 100% render rather than the source)
             val reference = peakOf(full)
             assertEquals(0.4f * 0.7071f, reference, 0.02f)
             assertEquals(0.5f, peakOf(half) / reference, 0.02f)

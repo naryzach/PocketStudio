@@ -387,7 +387,7 @@ private fun PlayAlongOptions(takes: List<TakeEntity>, selected: Set<String>, hea
     }
 }
 
-/** The click and count-in for recording. Closed, it shows the tempo; the Studio tab has the same tempo for practising with. */
+/** The click and count-in for recording. Closed, it shows the tempo; the Studio tab has the same tempo for practicing with. */
 @Composable
 private fun ClickOptions(
     on: Boolean,

@@ -125,7 +125,7 @@ object Loops {
 
     /** The chord tones as MIDI numbers, lowest first, for each chord in turn, kept inside [low]..[high] and moving as little as possible from one chord to the next. */
     internal fun voiceLead(chords: List<Chord>, low: Int, high: Int): List<List<Int>> {
-        val centre = (low + high) / 2.0
+        val center = (low + high) / 2.0
         val out = ArrayList<List<Int>>()
         var previous: List<Int>? = null
         for (c in chords) {
@@ -137,7 +137,7 @@ object Loops {
                     val v = picked.sorted()
                     val span = (v.last() - v.first()).toDouble()
                     val prev = previous
-                    val score = if (prev == null) abs(v.average() - centre) + 0.3 * span
+                    val score = if (prev == null) abs(v.average() - center) + 0.3 * span
                     else v.sumOf { n -> prev.minOf { abs(it - n) } }.toDouble() + 0.4 * span
                     if (score < bestScore) { bestScore = score; best = v }
                     return

@@ -13,7 +13,7 @@ import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.unit.dp
 import com.naryzach.pocketstudio.data.settings.ThemeMode
 
-/** Colours that aren't part of the Material scheme. */
+/** Colors that aren't part of the Material scheme. */
 data class StudioColors(
     /** The record button and anything live. */
     val record: Color,

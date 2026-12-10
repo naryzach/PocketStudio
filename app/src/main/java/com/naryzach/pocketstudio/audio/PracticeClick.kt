@@ -4,7 +4,7 @@ import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.asStateFlow
 
-/** The metronome in the Studio tab, for practising without recording. It has its own click so it never touches a recording's. */
+/** The metronome in the Studio tab, for practicing without recording. It has its own click so it never touches a recording's. */
 class PracticeClick {
     private val metronome = Metronome()
     private val _beat = MutableStateFlow(-1)

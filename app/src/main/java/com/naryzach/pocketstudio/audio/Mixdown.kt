@@ -186,7 +186,7 @@ object Mixdown {
         }
     }
 
-    /** Leaves normal levels alone and eases anything above 0.8 towards full scale, so several loud layers never hard-clip. */
+    /** Leaves normal levels alone and eases anything above 0.8 toward full scale, so several loud layers never hard-clip. */
     internal fun softLimit(x: Float): Float {
         val a = abs(x)
         return if (a <= 0.8f) x else Math.signum(x) * (0.8f + 0.2f * tanh((a - 0.8f) / 0.2f))

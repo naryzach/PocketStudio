@@ -62,7 +62,7 @@ import com.naryzach.pocketstudio.ui.theme.studio
 enum class TakeMode { Basic, Full }
 
 /**
- * One recording: its name, waveform and a play button. In [TakeMode.Full] it also has speed and loop for practising, markers,
+ * One recording: its name, waveform and a play button. In [TakeMode.Full] it also has speed and loop for practicing, markers,
  * the take's place in the mix and a trim-to-loop option.
  */
 @Composable
