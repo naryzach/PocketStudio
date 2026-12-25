@@ -1,19 +1,20 @@
 import Foundation
+import Combine
 
-public final class StudioRepository: @unchecked Sendable {
+public final class StudioRepository: ObservableObject, @unchecked Sendable {
     public let baseDirectory: URL
     public let audioDirectory: URL
     private let dbFile: URL
     private let lock = NSLock()
 
-    public private(set) var ideas: [Idea] = []
-    public private(set) var takes: [Take] = []
-    public private(set) var markers: [Marker] = []
-    public private(set) var songTracks: [SongTrack] = []
-    public private(set) var songClips: [SongClip] = []
-    public private(set) var customChords: [CustomChord] = []
-    public private(set) var customTunings: [CustomTuning] = []
-    public private(set) var tags: [String: [String]] = [:]
+    @Published public private(set) var ideas: [Idea] = []
+    @Published public private(set) var takes: [Take] = []
+    @Published public private(set) var markers: [Marker] = []
+    @Published public private(set) var songTracks: [SongTrack] = []
+    @Published public private(set) var songClips: [SongClip] = []
+    @Published public private(set) var customChords: [CustomChord] = []
+    @Published public private(set) var customTunings: [CustomTuning] = []
+    @Published public private(set) var tags: [String: [String]] = [:]
 
     public init(baseDirectory: URL) {
         self.baseDirectory = baseDirectory
@@ -64,7 +65,8 @@ public final class StudioRepository: @unchecked Sendable {
                 scoreJson: idto.score,
                 mixMaster: idto.mixMaster,
                 mixBass: idto.mixBass,
-                mixTreble: idto.mixTreble
+                mixTreble: idto.mixTreble,
+                tagsCsv: idto.tags.joined(separator: ", ")
             )
             loadedIdeas.append(idea)
             loadedTags[idto.id] = idto.tags
@@ -122,18 +124,25 @@ public final class StudioRepository: @unchecked Sendable {
 
     public func save() {
         lock.lock()
-        defer { lock.unlock() }
+        let snapshotIdeas = ideas
+        let snapshotTakes = takes
+        let snapshotMarkers = markers
+        let snapshotTags = tags
+        let snapshotChords = customChords
+        let snapshotTracks = songTracks
+        let snapshotClips = songClips
+        lock.unlock()
 
         let now = Int64(Date().timeIntervalSince1970 * 1000)
         let manifest = ManifestCodec.build(
-            ideas: ideas,
-            takes: takes,
-            markers: markers,
-            tags: tags,
+            ideas: snapshotIdeas,
+            takes: snapshotTakes,
+            markers: snapshotMarkers,
+            tags: snapshotTags,
             now: now,
-            customChords: customChords,
-            songTracks: songTracks,
-            songClips: songClips
+            customChords: snapshotChords,
+            songTracks: snapshotTracks,
+            songClips: snapshotClips
         )
 
         if let json = try? ManifestCodec.encode(manifest),
@@ -144,9 +153,16 @@ public final class StudioRepository: @unchecked Sendable {
 
     public func upsertIdea(_ idea: Idea) {
         lock.lock()
-        var updated = ideas.filter { $0.id != idea.id }
-        updated.append(idea)
+        var copy = idea
+        copy.updatedAt = Int64(Date().timeIntervalSince1970 * 1000)
+        var updated = ideas.filter { $0.id != copy.id }
+        updated.append(copy)
         self.ideas = updated
+        let parsedTags = copy.tagsCsv
+            .split(separator: ",")
+            .map { $0.trimmingCharacters(in: .whitespacesAndNewlines) }
+            .filter { !$0.isEmpty }
+        self.tags[copy.id] = parsedTags
         lock.unlock()
         save()
     }
@@ -154,8 +170,12 @@ public final class StudioRepository: @unchecked Sendable {
     public func deleteIdea(id: String, permanently: Bool = false) {
         lock.lock()
         if permanently {
+            let takeFiles = takes.filter { $0.ideaId == id }.map { audioDirectory.appendingPathComponent($0.fileName) }
+            for f in takeFiles { try? FileManager.default.removeItem(at: f) }
+            let takeIds = Set(takes.filter { $0.ideaId == id }.map { $0.id })
             self.ideas.removeAll(where: { $0.id == id })
             self.takes.removeAll(where: { $0.ideaId == id })
+            self.markers.removeAll(where: { takeIds.contains($0.takeId) })
             self.songTracks.removeAll(where: { $0.ideaId == id })
             self.songClips.removeAll(where: { $0.ideaId == id })
             self.tags.removeValue(forKey: id)
@@ -182,8 +202,21 @@ public final class StudioRepository: @unchecked Sendable {
     }
 
     public func addTake(_ take: Take) {
+        upsertTake(take)
+    }
+
+    public func upsertTake(_ take: Take) {
         lock.lock()
-        self.takes.append(take)
+        if let idx = takes.firstIndex(where: { $0.id == take.id }) {
+            self.takes[idx] = take
+        } else {
+            self.takes.append(take)
+        }
+        if let ideaIdx = ideas.firstIndex(where: { $0.id == take.ideaId }) {
+            var idea = ideas[ideaIdx]
+            idea.updatedAt = Int64(Date().timeIntervalSince1970 * 1000)
+            self.ideas[ideaIdx] = idea
+        }
         lock.unlock()
         save()
     }
@@ -197,6 +230,79 @@ public final class StudioRepository: @unchecked Sendable {
         self.takes.removeAll(where: { $0.id == id })
         self.markers.removeAll(where: { $0.takeId == id })
         self.songClips.removeAll(where: { $0.takeId == id })
+        lock.unlock()
+        save()
+    }
+
+    public func addMarker(_ marker: Marker) {
+        lock.lock()
+        self.markers.append(marker)
+        lock.unlock()
+        save()
+    }
+
+    public func deleteMarker(id: String) {
+        lock.lock()
+        self.markers.removeAll(where: { $0.id == id })
+        lock.unlock()
+        save()
+    }
+
+    public func upsertTrack(_ track: SongTrack) {
+        lock.lock()
+        if let idx = songTracks.firstIndex(where: { $0.id == track.id }) {
+            self.songTracks[idx] = track
+        } else {
+            self.songTracks.append(track)
+        }
+        lock.unlock()
+        save()
+    }
+
+    public func deleteTrack(id: String) {
+        lock.lock()
+        self.songTracks.removeAll(where: { $0.id == id })
+        self.songClips.removeAll(where: { $0.trackId == id })
+        lock.unlock()
+        save()
+    }
+
+    public func upsertClip(_ clip: SongClip) {
+        lock.lock()
+        if let idx = songClips.firstIndex(where: { $0.id == clip.id }) {
+            self.songClips[idx] = clip
+        } else {
+            self.songClips.append(clip)
+        }
+        lock.unlock()
+        save()
+    }
+
+    public func upsertClips(_ clipsToSave: [SongClip]) {
+        guard !clipsToSave.isEmpty else { return }
+        lock.lock()
+        for clip in clipsToSave {
+            if let idx = songClips.firstIndex(where: { $0.id == clip.id }) {
+                self.songClips[idx] = clip
+            } else {
+                self.songClips.append(clip)
+            }
+        }
+        lock.unlock()
+        save()
+    }
+
+    public func deleteClip(id: String) {
+        lock.lock()
+        self.songClips.removeAll(where: { $0.id == id })
+        lock.unlock()
+        save()
+    }
+
+    public func replaceClips(for ideaId: String, with newClips: [SongClip]) {
+        lock.lock()
+        self.songClips.removeAll(where: { $0.ideaId == ideaId })
+        self.songClips.append(contentsOf: newClips)
         lock.unlock()
         save()
     }
@@ -239,5 +345,15 @@ public final class StudioRepository: @unchecked Sendable {
 
     public func audioFileURL(fileName: String) -> URL {
         return audioDirectory.appendingPathComponent(fileName)
+    }
+
+    /// Encodes normalized peaks (0..255) as base64 string matching Android's `Peaks` format.
+    public static func encodePeaks(_ peaks: [UInt8]) -> String {
+        return Data(peaks).base64EncodedString()
+    }
+
+    public static func decodePeaks(_ encoded: String) -> [Float] {
+        guard !encoded.isEmpty, let data = Data(base64Encoded: encoded) else { return [] }
+        return data.map { Float($0) / 255.0 }
     }
 }

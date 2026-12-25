@@ -1,99 +1,57 @@
-# Pocket Studio (iOS / Swift)
+# Pocket Studio (iOS / Swift — v0.4.1)
 
-A native Swift & SwiftUI pocket studio for song ideas, multi-track recording, and songwriting on iOS. Record singing and instruments, write lyrics with chords, edit guitar tabs and grand staff sheet music, layer takes on a timeline, synthesize instruments in real time, tune your instruments with YIN pitch detection, and back everything up to a WebDAV NAS.
+A native Swift & SwiftUI pocket studio for song ideas, multi-track recording, procedural loops, 16-pad beatmaking, and songwriting on iOS — at full feature and visual-feel parity with the Android v0.4.1 app.
 
-This is a complete Swift rewrite of the original Pocket Studio application, maintaining 100% DSP parity, database and manifest schema compatibility, and acoustic modeling.
-
----
-
-## Architecture & Layout
-
-The app features a bottom navigation bar: **Sessions · Tuner · ● Record · Chords · Studio**, with the red record circle floating half above the bar.
-
-- **Sessions (`SessionsView`)**: Manage song ideas, takes, lyrics, notes, tags, tempo, and musical keys. Search, favorites, and trash with undo. Inside a session, tabs include **Takes**, **Lyrics**, **Music** (Score & Tab), and **Notes**.
-- **Record (`RecordView`)**: Clean capture interface with a large record toggle, live audio waveform visualizer, count-in metronome, and backing layer play-along. Records lossless 16-bit PCM WAV.
-- **Studio & Mixer (`StudioView`)**: Multi-track mixing engine. Per-take volume, RBJ biquad shelving EQ (bass/treble), Freeverb plate reverberation, stereo panning, loop points, and speed control (clinging to ½×, ¾×, 1×, 1¼×, 1½×, 2× while preserving pitch).
-- **Song Builder**: Layer lanes along a timeline of bars and beats. Move clips in time or across layers, trim start/end boundaries, cut clips at playhead, zoom, and snap to Bar, Beat, Segment, or Free.
-- **Synthesizer & Drum Kit**: Real-time physical DSP synthesis (no sample dependencies):
-  - **Acoustic Pianos**: Multi-harmonic decaying acoustic partials (Grand, Bright, Soft).
-  - **Electric Piano**: Frequency Modulation (FM) chime synthesis.
-  - **Plucked Strings**: Karplus-Strong physical modeling algorithm.
-  - **Synths & Organ**: Detuned multi-saw filtered oscillators and drawbar tone-wheel organ.
-  - **Physical Drum Kit**: 10 synthesized kit pieces (Kick drum, snare with noise burst, hi-hats, toms, ride, crash, hand clap).
-- **YIN Pitch Tuner (`TunerHomeView`)**: Real-time autocorrelation pitch detector with parabolic peak refinement. Includes 26 tuning presets (Standard, Drop D, DADGAD, Open tunings, Baritone, 7-string, Bass, Ukulele, Violin, Banjo, Chromatic) and custom string presets.
-- **Chords & Music Theory (`ChordsHomeView`)**:
-  - Chord library covering 19 qualities with 664 playable chord voicings across open and barre forms (`E_FORM`, `A_FORM`, `D_FORM`, `C_FORM`).
-  - Interactive Circle of Fifths wheel with Roman numeral chord resolution.
-  - Chord Progression Builder with instant playback.
-  - Fretboard scale viewer and interactive chord detector.
-- **Music & Tablature**:
-  - Grand staff sheet music editor with automatic beat rest filling, accidental resolution, and MIDI conversion.
-  - 6-string guitar tablature editor supporting hammer-ons, pull-offs, slides, and bends, with ASCII tab export.
-- **Backup & Persistence**:
-  - Atomic manifest-based persistence (`ManifestCodec`) matching the library JSON layout.
-  - Backward compatibility with legacy library backups.
+Record singing and instruments in lossless 16-bit WAV, write lyrics with chords, edit guitar tabs and grand staff sheet music, arrange takes on a multi-track Song Builder timeline, generate procedural drum/bass/pad loops, perform on a 16-pad grid or virtual piano & overhead acoustic drum kit, stream wireless MIDI Out, tune with YIN pitch detection, identify chords live by ear, and back up your library.
 
 ---
 
-## Directory Structure
+## Visual Theme & Navigation
 
-```
-PocketStudio-Swift/
-├── Package.swift                  # Swift Package Manager manifest (PocketStudioKit)
-├── PocketStudio.xcodeproj/        # Native Xcode project for iOS
-├── run_tests.sh                   # Test runner script with CLT macro flags
-├── Sources/
-│   ├── PocketStudioKit/           # Core audio DSP, theory, models, & notation library
-│   │   ├── Audio/                 # WAV I/O, biquad tone filters, Freeverb, mixdown
-│   │   ├── Models/                # Entities, timeline math, manifest codecs
-│   │   ├── Notation/              # Grand staff score, guitar tab, MIDI codec
-│   │   ├── Storage/               # StudioRepository and filesystem persistence
-│   │   ├── Synthesis/             # Physical modeling voices & drum DSP
-│   │   ├── Theory/                # Chords, voicings, tunings, circle of fifths
-│   │   └── Tuner/                 # YIN autocorrelation pitch detector
-│   ├── PocketStudioApp/           # SwiftUI iOS Application
-│   │   ├── AppState.swift         # Observable app state & repository bridge
-│   │   ├── PocketStudioApp.swift  # @main App entry point
-│   │   └── Views/                 # MainTabView, Sessions, Record, Studio, Tuner, Chords
-│   └── PocketStudioTests/         # Standalone CLI test & verification executable
-└── Tests/
-    └── PocketStudioKitTests/      # Swift Testing unit test suites (40 unit tests)
-        ├── ChordLibraryTests.swift
-        ├── ScoreTests.swift
-        ├── SongBuilderTests.swift
-        └── TheoryAndTunerTests.swift
-```
+- **Warm Parchment & Studio Teal (`PocketStudioTheme`)**: Exact Light (`#F6F3EE` parchment, `#1F6F6B` studio teal, `#E5483D` record red) and Dark (`#14161C` charcoal, `#7FD6C8` teal) palettes with `ThemeMode` (`System` / `Light` / `Dark`), soft tactile rounding (`6/10/14/20/28pt`), and `CollapsibleCard` containers.
+- **Studio Bottom Bar (`MainTabView`)**: Four top-level tabs (**Sessions · Tuner · Chords · Theory**) with `primaryContainer` capsule pill indicators and a protruding `64pt` circular `RecordButton` (`5pt` cutout ring). Automatically hides when pushing into detail, studio, record, piano, pads, loops, MIDI editor, settings, or trash screens.
+
+---
+
+## Core Features
+
+- **Sessions (`SessionsView` & `SessionDetailView`)**: Manage song ideas, takes, lyrics, notes, tags, BPM, key, and capo. Real pitch-locked `TakePlayer` (`0.5×–2.0×`) with interactive waveform scrubbing, A–B loop regions, jumpable markers, WAV share/export, inline lyrics transposing, interactive 6-string `TabEditor` with scrolling fret pad, and grand staff score viewer.
+- **Real Audio Recording & Shared Microphone (`AudioMicHub`, `AudioRecorder`, `RecordView`)**: Owner-scoped shared `AVAudioEngine` microphone manager cleanly coordinates exclusivity between recording, tuning, chord listening, and scale practice. Lossless 16-bit PCM WAV capture with live waveform peaks, sticky clip detection, count-in click, backing-track overdubbing, pause/resume, and audio file import.
+- **Studio & Song Builder (`StudioView`)**:
+  - Quick studio toolbar: **Record · Piano · Pads · Loops · MIDI Out**.
+  - Multi-track mixer with master level, RBJ biquad shelving EQ (bass/treble), Freeverb room reverb, stereo panning, practice speed, metronome with tap tempo, and real `Mixdown` playback/bouncing.
+  - **Song Builder**: 6 layer colors, track mute/volume/delete, clip move/snap (`Bar`/`Beat`/`Segment End`/`Free`), trim, split, fuse (`SongLogic.findFusePartner`/`fuse`), duplicate, **Insert Silent Break** with fractional seconds + **Undo snackbar**, rotation-preserved timeline scroll position, and full arrangement mixdown.
+- **Procedural Loops (`LoopsView` & `Loops`)**: 17 zero-sample procedural loop styles across **Pads** (Warm pad, High shimmer, Organ, Offbeat stabs, Arpeggio), **Drums** (Rock, Pop, Hip-hop, Funk, Four on the floor, Shuffle, Ballad), and **Bass** (Long roots, Root and fifth, Driving eighths, Syncopated, Walking) with voice-leading, 1.5s ring-out tail folding for click-free looping, live looping preview, and MIDI note saving.
+- **16-Pad Grid (`PadsView`, `PadGridView` & `Pads`)**: 4×4 tactile pad grid with press squash/glow animation, bevels, and touch velocity dynamics across **Drums** (all 16 kit & percussion voices including Rim, Cowbell, Tambourine, Shaker, and High/Low Congas), **Chords** (key diatonic triads/sevenths or song/custom chords), and **Notes** (scale-locked pads). Includes click/count-in, quantize snap (`Off`/`8ths`/`16ths`), roll repeat (`Off`/`8ths`/`16ths`/`32nds`), backing playback, WAV+MIDI recording, and **MIDI Out** routing.
+- **Virtual Piano, Acoustic Drum Kit & MIDI Note Editor (`InstrumentView`, `MidiEditorView`, `LiveSynth`)**: Real-time `AVAudioSourceNode` polyphonic synth supporting all 9 `KeySound` voices (Grand/Bright/Soft/Electric Piano, Warm Pad, Lead, Organ, Synth Bass, 16-voice Drum Kit), Ivory/Ebony keyboard, overhead acoustic drum kit, and piano-roll MIDI editor.
+- **YIN Pitch Tuner (`TunerHomeView`)**: Live microphone pitch detection via `AudioMicHub` -> `Yin.detect` + `TuneStreak`, 26 presets, chromatic mode, and custom tuning editor.
+- **Chords & Music Theory (`ChordsHomeView` & `TheoryView`)**: 19 chord qualities, custom chord designer, Circle of Fifths with outer Major & inner Minor rings, Progression Builder, real-time FFT **ChordEar** (`Fft`, `ChromaAnalyzer`, `ChordMatcher`), 12 scales on guitar/piano, and live microphone **ScalePractice**.
+- **MIDI Controller Out (`MidiControllerView` & `MidiOutputEngine`)**: Low-latency Wi-Fi Direct UDP (`WSD1`), CoreMIDI (USB/BLE), and Apple Network RTP-MIDI output.
 
 ---
 
 ## Building and Testing
 
-### 1. Running Unit Tests via CLI
-
-Run the automated test runner script:
+### 1. Running Unit Tests via CLI (57 tests across 6 suites)
 
 ```bash
-./run_tests.sh
+DEVELOPER_DIR=/Applications/Xcode.app/Contents/Developer swift test
 ```
 
-Or run the CLI verification suite:
+### 2. Building for iOS (Release)
 
 ```bash
-swift run PocketStudioTests
+DEVELOPER_DIR=/Applications/Xcode.app/Contents/Developer xcrun xcodebuild \
+  -project PocketStudio.xcodeproj \
+  -scheme PocketStudio \
+  -configuration Release \
+  -destination "generic/platform=iOS" \
+  -derivedDataPath build/DerivedData \
+  CODE_SIGN_IDENTITY="" CODE_SIGNING_REQUIRED=NO CODE_SIGNING_ALLOWED=NO build
 ```
-
-### 2. Building for iOS in Xcode
-
-Open the Xcode project:
-
-```bash
-open PocketStudio.xcodeproj
-```
-
-Select an iOS Simulator (e.g., iPhone 15 Pro / iPhone 16) or a connected iOS device and press **Cmd + R** to build and run.
 
 ---
 
 ## License & Privacy
 
-All recordings, takes, chords, and lyrics stay on your device or in your configured personal backup NAS. No tracking, accounts, or external analytics.
+All recordings, takes, chords, and lyrics stay on your device or in your configured personal backup destination. No tracking, accounts, or external analytics.

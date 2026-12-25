@@ -258,17 +258,8 @@ public final class SynthVoice: Voice {
         self.pad = pad
         let c: [Double] = pad ? [-9.0, 0.0, 9.0] : [-6.0, 0.0, 6.0]
         self.cents = c
-        var calculatedDt = [Double]()
-        for cent in c {
-            calculatedDt.append(freq * pow(2.0, cent / 1200.0) / Double(rate))
-        }
-        self.dt = calculatedDt
-
-        var calculatedPhase = [Double]()
-        for i in 0..<c.count {
-            calculatedPhase.append(Double(i) / Double(c.count))
-        }
-        self.phase = calculatedPhase
+        self.dt = c.map { freq * pow(2.0, $0 / 1200.0) / Double(rate) }
+        self.phase = (0..<c.count).map { Double($0) / Double(c.count) }
         self.attackSamples = max(1, Int(Double(rate) * (pad ? 0.16 : 0.006)))
         self.releaseStep = Float(exp(-1.0 / (Double(rate) * (pad ? 0.25 : 0.14))))
         self.gain = (pad ? 0.16 : 0.18) * v / Float(Double(c.count) * 0.5 + 1.0)
@@ -298,15 +289,14 @@ public final class SynthVoice: Voice {
         if age % 32 == 0 { setCutoff(age: age) }
         var sum = 0.0
         for i in 0..<phase.count {
-            var raw = 2.0 * phase[i] - 1.0
-            raw += blep(t: phase[i], d: dt[i])
+            let raw = 2.0 * phase[i] - 1.0 - blep(t: phase[i], d: dt[i])
             sum += raw
             phase[i] += dt[i]
             if phase[i] >= 1.0 { phase[i] -= 1.0 }
         }
         lp1 += coef * (Float(sum) - lp1)
         lp2 += coef * (lp1 - lp2)
-        var s = lp2 * gain
+        var s = lp2 * gain * 2.2
         if age < attackSamples { s *= Float(age) / Float(attackSamples) }
         age += 1
         if releasing { fade *= releaseStep }
@@ -323,24 +313,52 @@ public final class SynthVoice: Voice {
 }
 
 public final class OrganVoice: Voice {
+    private static let drawbarMultipliers = [1, 2, 3, 4, 6, 8]
+    private static let drawbarLevels = [1.0, 0.75, 0.5, 0.4, 0.22, 0.14]
+
     private let w: Double
-    private var phase: Double = 0.0
+    private let harmonics: [Int]
+    private let levels: [Double]
+    private let gain: Float
+    private let attack: Int
     private let releaseStep: Float
+    private var phase: Double = 0.0
+    private var age: Int = 0
     private var fade: Float = 1.0
     private var releasing = false
 
     public init(midi: Int, velocity: Float, rate: Int) {
         self.w = 2.0 * Double.pi * midiFrequency(midi) / Double(rate)
-        self.releaseStep = Float(exp(-1.0 / (Double(rate) * 0.05)))
+        var h: [Int] = []
+        var l: [Double] = []
+        for (idx, mult) in Self.drawbarMultipliers.enumerated() {
+            if w * Double(mult) < Double.pi * 0.9 {
+                h.append(mult)
+                l.append(Self.drawbarLevels[idx])
+            }
+        }
+        self.harmonics = h
+        self.levels = l
+        let vel = max(0.05, min(1.0, velocity))
+        let levelSum = max(0.001, l.reduce(0, +))
+        self.gain = 0.32 * (0.5 + 0.5 * vel) / Float(levelSum)
+        self.attack = max(1, Int(Float(rate) * 0.008))
+        self.releaseStep = Float(exp(-1.0 / (Double(rate) * 0.07)))
     }
 
     public func next() -> Float {
         if isDone { return 0.0 }
-        let out = 0.6 * sin(phase) + 0.3 * sin(phase * 2.0) + 0.1 * sin(phase * 3.0)
+        var sum = 0.0
+        for i in harmonics.indices {
+            sum += levels[i] * sin(phase * Double(harmonics[i]))
+        }
         phase += w
         if phase > 2.0 * Double.pi * 64.0 { phase -= 2.0 * Double.pi * 64.0 }
+        var out = Float(sum) * gain
+        if age < attack { out *= Float(age) / Float(attack) }
+        age += 1
         if releasing { fade *= releaseStep }
-        return Float(out) * 0.25 * fade
+        return out * fade
     }
 
     public func release() {
@@ -349,5 +367,229 @@ public final class OrganVoice: Voice {
 
     public var isDone: Bool {
         return fade < 0.001
+    }
+}
+
+/// A synthesizer bass: a round low tone with 2nd/3rd partials so it speaks on phone speakers,
+/// plus a short bright pluck on the front of every note.
+public final class BassVoice: Voice {
+    private let w: Double
+    private let vel: Float
+    private let gain: Float
+    private let hasSecond: Bool
+    private let hasUpper: Bool
+    private let hasBright: Bool
+    private let attack: Int
+    private let bodyStep: Double
+    private let pluckStep: Double
+    private let releaseStep: Float
+    private var phase: Double = 0.0
+    private var body: Double = 1.0
+    private var pluck: Double = 1.0
+    private var age: Int = 0
+    private var fade: Float = 1.0
+    private var releasing = false
+
+    public init(midi: Int, velocity: Float, rate: Int) {
+        let freq = midiFrequency(midi)
+        self.w = 2.0 * Double.pi * freq / Double(rate)
+        let v = max(0.05, min(1.0, velocity))
+        self.vel = v
+        self.gain = 0.2 * (0.55 + 0.45 * v)
+        self.hasSecond = w * 2.0 < Double.pi * 0.9
+        self.hasUpper = w * 3.0 < Double.pi * 0.9
+        self.hasBright = w * 6.0 < Double.pi * 0.9
+        self.attack = max(1, Int(Float(rate) * 0.004))
+        self.bodyStep = exp(-1.0 / (Double(rate) * 3.0))
+        self.pluckStep = exp(-1.0 / (Double(rate) * 0.05))
+        self.releaseStep = Float(exp(-1.0 / (Double(rate) * 0.07)))
+    }
+
+    public func next() -> Float {
+        if isDone { return 0.0 }
+        var s = sin(phase)
+        if hasSecond { s += 0.55 * sin(2.0 * phase) }
+        if hasUpper { s += 0.3 * sin(3.0 * phase) }
+        if hasBright { s += pluck * (0.35 * sin(4.0 * phase) + 0.25 * sin(6.0 * phase)) }
+        phase += w
+        if phase > 2.0 * Double.pi * 64.0 { phase -= 2.0 * Double.pi * 64.0 }
+        body *= bodyStep
+        pluck *= pluckStep
+        var out = Float(s * body) * gain
+        if age < attack { out *= Float(age) / Float(attack) }
+        age += 1
+        if releasing { fade *= releaseStep }
+        return out * fade
+    }
+
+    public func release() {
+        releasing = true
+    }
+
+    public var isDone: Bool {
+        return fade < 0.001 || body < 0.0005
+    }
+}
+
+public enum Timbre: String, Codable, Equatable, Sendable {
+    case piano
+    case pluck
+}
+
+public enum KeySound: String, CaseIterable, Codable, Identifiable, Sendable {
+    case grand = "GRAND"
+    case bright = "BRIGHT"
+    case soft = "SOFT"
+    case electric = "ELECTRIC"
+    case pad = "PAD"
+    case lead = "LEAD"
+    case organ = "ORGAN"
+    case bass = "BASS"
+    case drums = "DRUMS"
+
+    public var id: String { rawValue }
+
+    public var label: String {
+        switch self {
+        case .grand: return "Grand piano"
+        case .bright: return "Bright piano"
+        case .soft: return "Soft piano"
+        case .electric: return "Electric piano"
+        case .pad: return "Warm pad"
+        case .lead: return "Lead"
+        case .organ: return "Organ"
+        case .bass: return "Synth bass"
+        case .drums: return "Drum kit"
+        }
+    }
+
+    public var group: String {
+        switch self {
+        case .grand, .bright, .soft, .electric: return "Piano"
+        case .pad, .lead, .organ, .bass: return "Synth"
+        case .drums: return "Drums"
+        }
+    }
+
+    public static var melodic: [KeySound] {
+        allCases.filter { $0 != .drums }
+    }
+
+    public func voice(midi: Int, velocity: Float, rate: Int) -> Voice {
+        switch self {
+        case .grand: return PianoVoice(midi: midi, velocity: velocity, rate: rate, style: .grand)
+        case .bright: return PianoVoice(midi: midi, velocity: velocity, rate: rate, style: .bright)
+        case .soft: return PianoVoice(midi: midi, velocity: velocity, rate: rate, style: .soft)
+        case .electric: return ElectricPianoVoice(midi: midi, velocity: velocity, rate: rate)
+        case .pad: return SynthVoice(midi: midi, velocity: velocity, rate: rate, pad: true)
+        case .lead: return SynthVoice(midi: midi, velocity: velocity, rate: rate, pad: false)
+        case .organ: return OrganVoice(midi: midi, velocity: velocity, rate: rate)
+        case .bass: return BassVoice(midi: midi, velocity: velocity, rate: rate)
+        case .drums: return DrumVoice(midi: midi, velocity: velocity, rate: rate)
+        }
+    }
+
+    public static func byName(_ name: String?) -> KeySound {
+        guard let raw = name?.trimmingCharacters(in: .whitespacesAndNewlines), !raw.isEmpty else { return .grand }
+        if let exact = KeySound(rawValue: raw.uppercased()) { return exact }
+        if let byLabel = allCases.first(where: { $0.label.caseInsensitiveCompare(raw) == .orderedSame }) { return byLabel }
+        let lower = raw.lowercased()
+        if lower.contains("bright") { return .bright }
+        if lower.contains("soft") { return .soft }
+        if lower.contains("electric") { return .electric }
+        if lower.contains("pad") { return .pad }
+        if lower.contains("lead") { return .lead }
+        if lower.contains("organ") { return .organ }
+        if lower.contains("bass") { return .bass }
+        if lower.contains("drum") { return .drums }
+        return .grand
+    }
+}
+
+public enum Synth {
+    public static let rate = 48000
+
+    public static func voiceFor(_ event: NoteEvent, rate: Int = Synth.rate, sound: KeySound = .grand) -> Voice {
+        switch event.timbre {
+        case .piano:
+            return sound.voice(midi: event.midi, velocity: event.vel, rate: rate)
+        case .pluck:
+            return PluckVoice(midi: event.midi, velocity: event.vel, rate: rate, muted: event.muted)
+        }
+    }
+
+    /// Renders `events` into mono 16-bit PCM samples.
+    public static func render(
+        events: [NoteEvent],
+        rate: Int = Synth.rate,
+        tailSec: Double = 1.5,
+        liftTo: Float? = nil,
+        sound: KeySound = .grand,
+        lengthSec: Double? = nil,
+        liveGain: Float? = nil
+    ) -> [Int16] {
+        if events.isEmpty { return [] }
+        let end = events.map { $0.at + $0.len }.max() ?? 0.0
+        let total = lengthSec != nil ? Int(ceil(lengthSec! * Double(rate))) : Int(ceil((end + tailSec) * Double(rate)))
+        if total <= 0 { return [] }
+        var mix = [Float](repeating: 0.0, count: total)
+        for e in events {
+            let start = max(0, Int(round(e.at * Double(rate))))
+            if start >= total { continue }
+            let voice = voiceFor(e, rate: rate, sound: sound)
+            let releaseAt = start + Int(round(e.len * Double(rate)))
+            var i = start
+            while i < total && !voice.isDone {
+                if i == releaseAt { voice.release() }
+                mix[i] += voice.next()
+                i += 1
+            }
+        }
+        var peak: Float = 0.0
+        for v in mix { peak = max(peak, abs(v)) }
+        let gain: Float
+        if let lg = liveGain {
+            gain = lg
+        } else if peak > 0.9 {
+            gain = 0.9 / peak
+        } else if let lift = liftTo, peak > 0.001, peak < lift {
+            gain = lift / peak
+        } else {
+            gain = 1.0
+        }
+        var out = [Int16](repeating: 0, count: total)
+        for i in 0..<total {
+            let s = Float(tanh(Double(mix[i] * gain))) * 32767.0
+            out[i] = Int16(clamping: Int(s))
+        }
+        return out
+    }
+}
+
+public enum MidiRender {
+    public static let liveGain: Float = 1.6
+
+    public static func pcm(notes: [MidiNote], sound: KeySound, speed: Double = 1.0) -> [Int16] {
+        return Synth.render(
+            events: MidiTools.toEvents(notes, speed: speed),
+            rate: Synth.rate,
+            tailSec: 1.2,
+            sound: sound,
+            liveGain: liveGain
+        )
+    }
+
+    @discardableResult
+    public static func writeWav(notes: [MidiNote], sound: KeySound, outURL: URL, speed: Double = 1.0) -> Bool {
+        let samples = pcm(notes: notes, sound: sound, speed: speed)
+        if samples.isEmpty { return false }
+        guard let writer = try? WavWriter(url: outURL, sampleRate: Synth.rate, channels: 1) else { return false }
+        do {
+            try writer.write(samples: samples)
+            try writer.close()
+            return true
+        } catch {
+            return false
+        }
     }
 }

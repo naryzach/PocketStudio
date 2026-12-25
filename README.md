@@ -1,8 +1,11 @@
 # Pocket Studio
 
-A simple pocket studio for song ideas, for Android. Record singing and instruments, write the lyrics, chords, guitar tabs and piano sheet music next to them, layer takes over each other, and back everything up to a NAS or a cloud folder.
+A simple pocket studio for song ideas, for **Android** and **iOS** (`ios/`). Record singing and instruments, write the lyrics, chords, guitar tabs and piano sheet music next to them, generate procedural loops, tap beats on a 16-pad grid, layer takes over each other, and back everything up to a NAS or a cloud folder.
 
-Kotlin, Jetpack Compose, Room. No account, no network use unless you set up a backup.
+- **Android**: Kotlin, Jetpack Compose, Room.
+- **iOS (`ios/`)**: Native Swift & SwiftUI (`PocketStudioKit` + `PocketStudioApp`) at v0.4.1 feature and Warm Parchment & Studio Teal visual parity. See [ios/README.md](ios/README.md).
+
+No account, no network use unless you set up a backup or MIDI Wi-Fi bridge.
 
 <p>
   <img src="store-assets/phone-screenshots/01-studio-mix.png" alt="Studio mix" width="200">

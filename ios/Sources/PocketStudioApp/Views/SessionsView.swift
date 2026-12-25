@@ -5,28 +5,23 @@ import PocketStudioKit
 
 public struct SessionsView: View {
     @EnvironmentObject var state: AppState
+    @Environment(\.studioPalette) private var palette
     @Environment(\.horizontalSizeClass) var sizeClass
 
     @State private var searchText = ""
     @State private var showFavoritesOnly = false
     @State private var selectedTag: String? = nil
-    @State private var showSettings = false
-    @State private var showTrash = false
-    @State private var showMidiController = false
-    @State private var selectedIdea: Idea? = nil
 
     public init() {}
 
-    private var allIdeas: [Idea] {
-        state.repository.ideas
-    }
+    private var allIdeas: [Idea] { state.repository.ideas }
 
     private var activeIdeas: [Idea] {
-        return allIdeas.filter { $0.deletedAt == nil }
+        allIdeas.filter { $0.deletedAt == nil }
             .filter { !showFavoritesOnly || $0.favorite }
-            .filter { tag in
+            .filter { idea in
                 guard let t = selectedTag else { return true }
-                return tag.tagsCsv.split(separator: ",").map { $0.trimmingCharacters(in: .whitespaces) }.contains(t)
+                return idea.tagsCsv.split(separator: ",").map { $0.trimmingCharacters(in: .whitespaces) }.contains(t)
             }
             .filter {
                 searchText.isEmpty ||
@@ -35,7 +30,7 @@ public struct SessionsView: View {
                 $0.notes.localizedCaseInsensitiveContains(searchText) ||
                 $0.tagsCsv.localizedCaseInsensitiveContains(searchText)
             }
-            .sorted(by: { $0.updatedAt > $1.updatedAt })
+            .sorted { $0.updatedAt > $1.updatedAt }
     }
 
     private var availableTags: [(tag: String, count: Int)] {
@@ -43,9 +38,7 @@ public struct SessionsView: View {
         for idea in allIdeas where idea.deletedAt == nil {
             for tag in idea.tagsCsv.split(separator: ",") {
                 let trimmed = tag.trimmingCharacters(in: .whitespaces)
-                if !trimmed.isEmpty {
-                    counts[trimmed, default: 0] += 1
-                }
+                if !trimmed.isEmpty { counts[trimmed, default: 0] += 1 }
             }
         }
         return counts.map { ($0.key, $0.value) }.sorted { $0.tag < $1.tag }
@@ -53,187 +46,122 @@ public struct SessionsView: View {
 
     private var storageSummary: (count: Int, bytes: Int64) {
         let takes = state.repository.takes
-        let totalBytes = takes.reduce(0) { $0 + $1.sizeBytes }
-        return (takes.count, totalBytes)
+        return (takes.count, takes.reduce(0) { $0 + $1.sizeBytes })
     }
 
     public var body: some View {
         ScrollView {
             VStack(spacing: 12) {
-                // Recording in-progress notice
                 if state.isRecording {
                     Button {
-                        state.selectedTab = .record
+                        state.push(.record(ideaId: nil))
                     } label: {
                         HStack(spacing: 10) {
                             SwiftUI.Circle()
-                                .fill(Color.red)
+                                .fill(palette.record)
                                 .frame(width: 10, height: 10)
                             Text("A recording is in progress. Tap to return to it.")
-                                .font(.subheadline)
-                                .foregroundColor(.red)
+                                .font(.subheadline.weight(.semibold))
+                                .foregroundColor(palette.record)
                             Spacer()
                             Image(systemName: "chevron.right")
                                 .font(.caption)
-                                .foregroundColor(.red)
+                                .foregroundColor(palette.record)
                         }
                         .padding(.horizontal, 14)
                         .padding(.vertical, 10)
-                        .background(Color.red.opacity(0.12))
-                        .cornerRadius(10)
+                        .background(palette.recordContainer)
+                        .clipShape(RoundedRectangle(cornerRadius: StudioRadius.sm, style: .continuous))
                     }
                     .buttonStyle(.plain)
                     .padding(.horizontal, 16)
                     .padding(.top, 4)
                 }
 
-                // Filter chips: Favorites and Tags
                 if !availableTags.isEmpty || showFavoritesOnly || allIdeas.contains(where: { $0.favorite }) {
                     filterChipsBar
                 }
 
-                // Empty State or List / Grid
                 if activeIdeas.isEmpty {
                     emptyStateView
-                        .padding(.top, 40)
+                        .padding(.top, 44)
                 } else {
                     if sizeClass == .regular {
-                        // iPad multi-column responsive grid
-                        LazyVGrid(columns: [GridItem(.adaptive(minimum: 320), spacing: 16)], spacing: 16) {
-                            ForEach(activeIdeas) { idea in
-                                ideaCard(idea)
-                            }
+                        LazyVGrid(columns: [GridItem(.adaptive(minimum: 320), spacing: 14)], spacing: 14) {
+                            ForEach(activeIdeas) { idea in ideaCard(idea) }
                         }
                         .padding(.horizontal, 16)
-                        .padding(.vertical, 8)
+                        .padding(.vertical, 6)
                     } else {
-                        // iPhone vertical list
                         LazyVStack(spacing: 12) {
-                            ForEach(activeIdeas) { idea in
-                                ideaCard(idea)
-                            }
+                            ForEach(activeIdeas) { idea in ideaCard(idea) }
                         }
                         .padding(.horizontal, 16)
-                        .padding(.vertical, 8)
+                        .padding(.vertical, 6)
                     }
 
-                    // Storage summary footer
                     if storageSummary.count > 0 {
                         Text("\(storageSummary.count) recording\(storageSummary.count == 1 ? "" : "s") · \(formatBytes(storageSummary.bytes)) on this device")
                             .font(.caption)
-                            .foregroundColor(.secondary)
+                            .foregroundColor(palette.onSurfaceVariant)
                             .frame(maxWidth: .infinity, alignment: .center)
                             .padding(.vertical, 12)
                     }
                 }
             }
         }
+        .background(palette.background.ignoresSafeArea())
         .searchable(text: $searchText, prompt: "Search titles, lyrics, notes, tags")
         .navigationTitle("Sessions")
-        .navigationDestination(isPresented: Binding(
-            get: { selectedIdea != nil },
-            set: { if !$0 { selectedIdea = nil } }
-        )) {
-            if let idea = selectedIdea {
-                SessionDetailView(ideaId: idea.id)
-            }
-        }
-        .onAppear {
-            if ProcessInfo.processInfo.environment["INITIAL_VIEW"] == "detail" {
-                selectedIdea = activeIdeas.first
-            }
-        }
         .toolbar {
             ToolbarItem(placement: .navigationBarLeading) {
                 Button {
-                    showSettings = true
+                    state.push(.settings)
                 } label: {
                     Image(systemName: "gearshape")
                 }
+                .accessibilityLabel("Settings")
             }
             ToolbarItem(placement: .navigationBarTrailing) {
-                HStack(spacing: 12) {
+                HStack(spacing: 14) {
                     Button {
-                        showMidiController = true
+                        state.push(.midiController)
                     } label: {
                         Image(systemName: "antenna.radiowaves.left.and.right")
                     }
                     .accessibilityLabel("MIDI Out")
 
                     Button {
-                        showTrash = true
+                        state.push(.trash)
                     } label: {
                         Image(systemName: "trash")
                     }
+                    .accessibilityLabel("Trash")
 
                     Button {
                         let newIdea = state.createNewIdea()
-                        selectedIdea = newIdea
+                        state.push(.idea(newIdea.id))
                     } label: {
                         Image(systemName: "plus")
                             .font(.system(size: 16, weight: .bold))
                     }
+                    .accessibilityLabel("New Session")
                 }
             }
-        }
-        .sheet(isPresented: $showSettings) {
-            NavigationStack {
-                SettingsView()
-            }
-        }
-        .sheet(isPresented: $showMidiController) {
-            NavigationStack {
-                MidiControllerView()
-            }
-        }
-        .sheet(isPresented: $showTrash) {
-            TrashView()
         }
     }
 
-    // MARK: - Filter Chips Bar
     private var filterChipsBar: some View {
         ScrollView(.horizontal, showsIndicators: false) {
             HStack(spacing: 8) {
-                // Favorites chip
-                Button {
+                StudioChip("Favorites", selected: showFavoritesOnly, icon: showFavoritesOnly ? "star.fill" : "star") {
                     showFavoritesOnly.toggle()
-                } label: {
-                    HStack(spacing: 4) {
-                        Image(systemName: showFavoritesOnly ? "star.fill" : "star")
-                            .font(.caption)
-                            .foregroundColor(showFavoritesOnly ? .yellow : .primary)
-                        Text("Favorites")
-                            .font(.subheadline)
-                    }
-                    .padding(.horizontal, 12)
-                    .padding(.vertical, 6)
-                    .background(showFavoritesOnly ? Color.accentColor.opacity(0.18) : Color(uiColor: .tertiarySystemGroupedBackground))
-                    .foregroundColor(showFavoritesOnly ? .accentColor : .primary)
-                    .cornerRadius(16)
-                    .overlay(
-                        RoundedRectangle(cornerRadius: 16)
-                            .stroke(showFavoritesOnly ? Color.accentColor : Color.clear, lineWidth: 1)
-                    )
                 }
 
-                // Tag chips
                 ForEach(availableTags, id: \.tag) { item in
                     let isSelected = selectedTag == item.tag
-                    Button {
+                    StudioChip("#\(item.tag)  \(item.count)", selected: isSelected) {
                         selectedTag = isSelected ? nil : item.tag
-                    } label: {
-                        Text("#\(item.tag)  \(item.count)")
-                            .font(.subheadline)
-                            .padding(.horizontal, 12)
-                            .padding(.vertical, 6)
-                            .background(isSelected ? Color.accentColor.opacity(0.18) : Color(uiColor: .tertiarySystemGroupedBackground))
-                            .foregroundColor(isSelected ? .accentColor : .primary)
-                            .cornerRadius(16)
-                            .overlay(
-                                RoundedRectangle(cornerRadius: 16)
-                                    .stroke(isSelected ? Color.accentColor : Color.clear, lineWidth: 1)
-                            )
                     }
                 }
             }
@@ -241,28 +169,27 @@ public struct SessionsView: View {
         }
     }
 
-    // MARK: - Idea Card
     private func ideaCard(_ idea: Idea) -> some View {
         let takes = state.repository.takes.filter { $0.ideaId == idea.id }
         let totalMs = takes.reduce(0) { $0 + $1.durationMs }
         let lyricsPreview = Chords.stripChords(idea.lyrics).replacingOccurrences(of: "\n", with: " ").trimmingCharacters(in: .whitespaces)
+        let firstPeaks = takes.first.map { StudioRepository.decodePeaks($0.peaks) } ?? []
 
         return Button {
             state.activeIdeaId = idea.id
-            selectedIdea = idea
+            state.push(.idea(idea.id))
         } label: {
             VStack(alignment: .leading, spacing: 8) {
-                // Header: Title & Favorite Button
                 HStack(alignment: .top) {
                     VStack(alignment: .leading, spacing: 3) {
                         Text(idea.title)
                             .font(.headline)
-                            .foregroundColor(.primary)
+                            .foregroundColor(palette.onSurface)
                             .lineLimit(1)
 
                         Text(metaDescription(takeCount: takes.count, totalMs: totalMs, bpm: idea.bpm, key: idea.musicalKey, updatedAt: idea.updatedAt))
                             .font(.caption)
-                            .foregroundColor(.secondary)
+                            .foregroundColor(palette.onSurfaceVariant)
                             .lineLimit(1)
                     }
 
@@ -274,42 +201,41 @@ public struct SessionsView: View {
                         state.repository.upsertIdea(updated)
                     } label: {
                         Image(systemName: idea.favorite ? "star.fill" : "star")
-                            .foregroundColor(idea.favorite ? .yellow : .secondary.opacity(0.5))
+                            .foregroundColor(idea.favorite ? palette.warn : palette.onSurfaceVariant.opacity(0.45))
                             .font(.system(size: 18))
                             .padding(4)
                     }
                     .buttonStyle(.plain)
                 }
 
-                // Mini Waveform
-                miniWaveformView(takes: takes)
+                miniWaveformView(takes: takes, peaks: firstPeaks)
 
-                // Lyrics Preview
                 if !lyricsPreview.isEmpty {
                     Text(lyricsPreview)
                         .font(.subheadline)
-                        .foregroundColor(.secondary)
+                        .foregroundColor(palette.onSurfaceVariant)
                         .lineLimit(1)
                 }
 
-                // Tag badges
                 if !idea.tagsCsv.isEmpty {
                     HStack(spacing: 6) {
                         ForEach(idea.tagsCsv.split(separator: ",").map { $0.trimmingCharacters(in: .whitespaces) }, id: \.self) { t in
                             if !t.isEmpty {
                                 Text("#\(t)")
-                                    .font(.caption2)
-                                    .bold()
-                                    .foregroundColor(.accentColor)
+                                    .font(.caption2.weight(.bold))
+                                    .foregroundColor(palette.primary)
                             }
                         }
                     }
                 }
             }
             .padding(14)
-            .background(Color(uiColor: .secondarySystemGroupedBackground))
-            .cornerRadius(12)
-            .shadow(color: Color.black.opacity(0.04), radius: 3, y: 1)
+            .background(palette.surfaceContainerLow)
+            .clipShape(RoundedRectangle(cornerRadius: StudioRadius.md, style: .continuous))
+            .overlay(
+                RoundedRectangle(cornerRadius: StudioRadius.md, style: .continuous)
+                    .stroke(palette.outlineVariant.opacity(0.45), lineWidth: 0.5)
+            )
         }
         .buttonStyle(.plain)
         .contextMenu {
@@ -321,6 +247,13 @@ public struct SessionsView: View {
                 Label(idea.favorite ? "Unfavorite" : "Favorite", systemImage: idea.favorite ? "star.slash" : "star")
             }
 
+            Button {
+                state.activeIdeaId = idea.id
+                state.push(.studio(idea.id))
+            } label: {
+                Label("Open in Studio", systemImage: "slider.horizontal.3")
+            }
+
             Button(role: .destructive) {
                 state.repository.deleteIdea(id: idea.id, permanently: false)
             } label: {
@@ -329,55 +262,54 @@ public struct SessionsView: View {
         }
     }
 
-    // MARK: - Mini Waveform Preview
-    private func miniWaveformView(takes: [Take]) -> some View {
-        HStack(spacing: 3) {
-            let barCount = 28
+    private func miniWaveformView(takes: [Take], peaks: [Float]) -> some View {
+        let barCount = 32
+        return HStack(spacing: 3) {
             ForEach(0..<barCount, id: \.self) { i in
-                let height: CGFloat = takes.isEmpty ? 4 : CGFloat(6 + ((i * 17 + (takes.count * 13)) % 22))
+                let height: CGFloat = {
+                    if !peaks.isEmpty {
+                        let idx = i * peaks.count / barCount
+                        return max(4, CGFloat(peaks[min(peaks.count - 1, idx)]) * 24)
+                    }
+                    return takes.isEmpty ? 4 : CGFloat(6 + ((i * 17 + (takes.count * 13)) % 18))
+                }()
                 RoundedRectangle(cornerRadius: 1.5)
-                    .fill(takes.isEmpty ? Color.secondary.opacity(0.2) : Color.accentColor.opacity(0.6))
+                    .fill(takes.isEmpty ? palette.wave.opacity(0.45) : palette.wavePlayed.opacity(0.75))
+                    .frame(maxWidth: .infinity)
                     .frame(height: height)
             }
         }
         .frame(height: 24, alignment: .center)
     }
 
-    // MARK: - Empty State
     private var emptyStateView: some View {
         VStack(spacing: 12) {
             Image(systemName: "music.note.list")
-                .font(.system(size: 48))
-                .foregroundColor(.secondary)
+                .font(.system(size: 46))
+                .foregroundColor(palette.onSurfaceVariant)
             Text(searchText.isEmpty && selectedTag == nil && !showFavoritesOnly ? "No sessions yet" : "Nothing matches")
                 .font(.headline)
-            Text(searchText.isEmpty && selectedTag == nil && !showFavoritesOnly ?
-                 "Tap the red circle to record audio, or the '+' icon to create a new session." :
-                 "Try a different search or clear the filters.")
+                .foregroundColor(palette.onSurface)
+            Text(searchText.isEmpty && selectedTag == nil && !showFavoritesOnly
+                 ? "Tap the red circle to record audio, or '+' to create a new session."
+                 : "Try a different search or clear the filters.")
                 .font(.subheadline)
-                .foregroundColor(.secondary)
+                .foregroundColor(palette.onSurfaceVariant)
                 .multilineTextAlignment(.center)
                 .padding(.horizontal, 32)
         }
         .frame(maxWidth: .infinity)
     }
 
-    // MARK: - Helpers
     private func metaDescription(takeCount: Int, totalMs: Int64, bpm: Int, key: String, updatedAt: Int64) -> String {
         var parts: [String] = []
         if takeCount == 0 {
             parts.append("No recordings")
         } else {
-            let sec = totalMs / 1000
-            let duration = String(format: "%d:%02d", sec / 60, sec % 60)
-            parts.append("\(takeCount) take\(takeCount == 1 ? "" : "s") · \(duration)")
+            parts.append("\(takeCount) take\(takeCount == 1 ? "" : "s") · \(formatClock(totalMs))")
         }
-        if bpm > 0 {
-            parts.append("\(bpm) BPM")
-        }
-        if !key.isEmpty {
-            parts.append(key)
-        }
+        if bpm > 0 { parts.append("\(bpm) BPM") }
+        if !key.isEmpty { parts.append(key) }
         let date = Date(timeIntervalSince1970: Double(updatedAt) / 1000)
         let formatter = RelativeDateTimeFormatter()
         formatter.unitsStyle = .short

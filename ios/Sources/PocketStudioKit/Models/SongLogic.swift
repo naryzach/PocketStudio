@@ -159,4 +159,113 @@ public enum SongLogic {
         let total = takeDurationMs > 0 ? takeDurationMs : clip.srcEndMs
         return (clip.srcEndMs > 0 && total > 0) ? min(clip.srcEndMs, total) : total
     }
+
+    /// Formats a position in bars and beats, e.g. "1.1", "4.3" (1-based).
+    public static func formatBarBeat(ms: Int64, bpm: Int) -> String {
+        let bMs = barMs(bpm)
+        let btMs = beatMs(bpm)
+        let safe = Double(max(0, ms))
+        let bar = Int(safe / bMs) + 1
+        let beat = Int(safe.truncatingRemainder(dividingBy: bMs) / btMs) + 1
+        return "\(bar).\(beat)"
+    }
+
+    /// Formats total length in bars, e.g. "0 bars", "1 bar", "16 bars".
+    public static func formatTotalBars(ms: Int64, bpm: Int) -> String {
+        if ms <= 0 { return "0 bars" }
+        let bMs = barMs(bpm)
+        let bars = max(1, Int(ceil(Double(max(0, ms)) / bMs)))
+        return bars == 1 ? "1 bar" : "\(bars) bars"
+    }
+
+    /// Shifts all clips starting at or after `atMs` forward by `durationMs`.
+    /// Clips spanning across `atMs` are split at `atMs` and the second piece is shifted.
+    public static func insertSilence(
+        clips: [SongClip],
+        atMs: Int64,
+        durationMs: Int64,
+        durations: [String: Int64],
+        newId: () -> String
+    ) -> [SongClip] {
+        if durationMs <= 0 || atMs < 0 { return [] }
+        var changed: [SongClip] = []
+        for clip in clips {
+            let knownDur = durations[clip.takeId] ?? 0
+            let dur: Int64
+            if knownDur > 0 {
+                dur = knownDur
+            } else if clip.srcEndMs > 0 {
+                dur = clip.srcEndMs
+            } else {
+                dur = max(atMs - clip.startMs + 60_000, 60_000)
+            }
+            let clipEnd = endMs(clip: clip, takeDurationMs: dur)
+            if clip.startMs >= atMs {
+                var shifted = clip
+                shifted.startMs += durationMs
+                changed.append(shifted)
+            } else if clipEnd > atMs {
+                if let (first, secondOrig) = split(clip: clip, atMs: atMs, takeDurationMs: dur, newId: newId()) {
+                    var second = secondOrig
+                    second.startMs += durationMs
+                    changed.append(first)
+                    changed.append(second)
+                } else if atMs - clip.startMs < minClipMs {
+                    var shifted = clip
+                    shifted.startMs += durationMs
+                    changed.append(shifted)
+                }
+            }
+        }
+        return changed
+    }
+
+    /// Finds an adjacent split segment of the same take on the same track that `clip` can be fused with.
+    public static func findFusePartner(
+        clip: SongClip,
+        allClips: [SongClip],
+        durations: [String: Int64]
+    ) -> SongClip? {
+        let dur = durations[clip.takeId] ?? 0
+        let sameTakeOnTrack = allClips
+            .filter { $0.trackId == clip.trackId && $0.takeId == clip.takeId && $0.id != clip.id }
+            .sorted { $0.startMs < $1.startMs }
+        if sameTakeOnTrack.isEmpty { return nil }
+
+        let clipSrcEnd = srcEnd(clip: clip, takeDurationMs: dur)
+        let before = sameTakeOnTrack
+            .filter { $0.startMs <= clip.startMs && srcEnd(clip: $0, takeDurationMs: dur) <= clip.srcStartMs + 50 }
+            .max { $0.startMs < $1.startMs }
+
+        let after = sameTakeOnTrack
+            .filter { $0.startMs >= clip.startMs && $0.srcStartMs >= clipSrcEnd - 50 }
+            .min { $0.startMs < $1.startMs }
+
+        if let b = before, let a = after {
+            let gapBefore = abs(clip.startMs - endMs(clip: b, takeDurationMs: dur)) + abs(clip.srcStartMs - srcEnd(clip: b, takeDurationMs: dur))
+            let gapAfter = abs(a.startMs - endMs(clip: clip, takeDurationMs: dur)) + abs(a.srcStartMs - clipSrcEnd)
+            return gapBefore <= gapAfter ? b : a
+        }
+        return before ?? after
+    }
+
+    /// Fuses two segments of the same take on the same track into a single clip.
+    /// Returns `(fusedClipToSave, clipIdToDelete)`.
+    public static func fuse(
+        _ a: SongClip,
+        _ b: SongClip,
+        takeDurationMs: Int64
+    ) -> (SongClip, String) {
+        let first = a.startMs <= b.startMs ? a : b
+        let second = first.id == a.id ? b : a
+        let newSrcStart = min(first.srcStartMs, second.srcStartMs)
+        let endA = srcEnd(clip: first, takeDurationMs: takeDurationMs)
+        let endB = srcEnd(clip: second, takeDurationMs: takeDurationMs)
+        let maxEnd = max(endA, endB)
+        let newSrcEnd: Int64 = (first.srcEndMs == 0 || second.srcEndMs == 0 || (takeDurationMs > 0 && maxEnd >= takeDurationMs)) ? 0 : maxEnd
+        var merged = first
+        merged.srcStartMs = newSrcStart
+        merged.srcEndMs = newSrcEnd
+        return (merged, second.id)
+    }
 }

@@ -13,6 +13,7 @@ public struct PocketStudioApp: App {
         WindowGroup {
             MainTabView()
                 .environmentObject(appState)
+                .pocketStudioTheme(mode: appState.settings.theme)
         }
     }
 }

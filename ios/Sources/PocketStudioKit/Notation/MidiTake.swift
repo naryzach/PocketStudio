@@ -33,12 +33,16 @@ public struct NoteEvent: Equatable, Sendable {
     public let len: Double
     public let midi: Int
     public let vel: Float
+    public let timbre: Timbre
+    public let muted: Bool
 
-    public init(at: Double, len: Double, midi: Int, vel: Float) {
+    public init(at: Double, len: Double, midi: Int, vel: Float, timbre: Timbre = .piano, muted: Bool = false) {
         self.at = at
         self.len = len
         self.midi = midi
         self.vel = vel
+        self.timbre = timbre
+        self.muted = muted
     }
 }
 

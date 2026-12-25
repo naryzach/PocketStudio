@@ -3,70 +3,79 @@ import SwiftUI
 import PocketStudioKit
 #endif
 
+/// Full Theory screen matching Android v0.4.1:
+/// - Circle of Fifths with outer Major & inner Minor rings + neighbor highlight
+/// - Progression Builder with `Theory.progressions` (major & minor) + real `TheoryPlayback`
+/// - Real `ChordEar` live microphone chord listener (`AudioMicHub` -> `ChromaAnalyzer` + `ChordMatcher`)
+/// - `Scales` reference (12 scales, Guitar & Piano) + live `ScalePractice` (auto-ends if mic preempted!)
 public struct TheoryView: View {
     @EnvironmentObject var state: AppState
+    @Environment(\.studioPalette) private var palette
     @Environment(\.horizontalSizeClass) var sizeClass
+    @ObservedObject private var micHub = AudioMicHub.shared
 
-    @State private var theoryKey: MusicKey = MusicKey(tonic: 0, minor: false) // C major
+    private static let chordEarOwner = "chord-ear"
+    private static let scalePracticeOwner = "scale-practice"
+
+    @State private var theoryKey: MusicKey = MusicKey(tonic: 0, minor: false)
+    @State private var showSevenths: Bool = false
     @State private var progression: [String] = ["I", "V", "vi", "IV"]
-    @State private var isPlayingProgression: Bool = false
-    @State private var progressionBpm: Int = 120
-    @State private var selectedScaleIndex: Int = 0
-    @State private var scaleInstrument: String = "Guitar" // Guitar or Piano
+    @State private var progressionBpm: Int = 100
+    @State private var selectedScaleId: String = "major"
+    @State private var scaleInstrument: String = "Guitar"
+
+    // Chord Ear real DSP state
+    @State private var chromaAnalyzer = ChromaAnalyzer(rate: 44100, size: 16384)
+    @State private var chordRing = [Float](repeating: 0.0, count: 16384)
+    @State private var chordSmooth = [Double](repeating: 0.0, count: 12)
     @State private var heardChordName: String = ""
     @State private var heardNotes: [String] = []
-    @State private var isListening: Bool = false
-    @State private var chromagramStrengths: [Double] = [Double](repeating: 0.1, count: 12)
-    @State private var isCircleOpen: Bool = true
-    @State private var isProgressionOpen: Bool = true
-    @State private var isScalesOpen: Bool = true
-    @State private var isListenOpen: Bool = true
+    @State private var heardConfidence: Float = 0.0
+    @State private var shownChord: String? = nil
+    @State private var challengerChord: String? = nil
+    @State private var challengerWins: Int = 0
+    @State private var quietCount: Int = 0
+    @State private var earError: String? = nil
 
-    private struct ScaleDef {
-        let name: String
-        let intervals: [Int]
-    }
-
-    private let scalePatterns: [ScaleDef] = [
-        ScaleDef(name: "Major (Ionian)", intervals: [0, 2, 4, 5, 7, 9, 11]),
-        ScaleDef(name: "Natural Minor", intervals: [0, 2, 3, 5, 7, 8, 10]),
-        ScaleDef(name: "Harmonic Minor", intervals: [0, 2, 3, 5, 7, 8, 11]),
-        ScaleDef(name: "Melodic Minor", intervals: [0, 2, 3, 5, 7, 9, 11]),
-        ScaleDef(name: "Dorian", intervals: [0, 2, 3, 5, 7, 9, 10]),
-        ScaleDef(name: "Mixolydian", intervals: [0, 2, 4, 5, 7, 9, 10]),
-        ScaleDef(name: "Pentatonic Major", intervals: [0, 2, 4, 7, 9]),
-        ScaleDef(name: "Pentatonic Minor", intervals: [0, 3, 5, 7, 10]),
-        ScaleDef(name: "Blues", intervals: [0, 3, 5, 6, 7, 10])
-    ]
+    // Scale Practice real DSP state
+    @State private var scalePractice: ScalePractice? = nil
+    @State private var scalePracticeDown: Bool = false
+    @State private var scalePracticeRing = [Float](repeating: 0.0, count: 4096)
+    @State private var scalePracticeVerdict: ScalePractice.Verdict = .none
 
     private let chromaticNames = ["C", "C#", "D", "Eb", "E", "F", "F#", "G", "Ab", "A", "Bb", "B"]
 
     public init() {}
 
+    private var isListeningChords: Bool {
+        micHub.activeOwner == Self.chordEarOwner && micHub.isListening
+    }
+
+    private var isPracticingScale: Bool {
+        scalePractice != nil && micHub.activeOwner == Self.scalePracticeOwner && micHub.isListening
+    }
+
+    private var selectedScale: ScaleDef {
+        Scales.find(selectedScaleId)
+    }
+
     public var body: some View {
         ScrollView {
             Group {
                 if sizeClass == .regular {
-                    // iPad / Wide Screen: Side-by-side dual-pane layout
-                    HStack(alignment: .top, spacing: 20) {
-                        // Left Column: Circle of Fifths
-                        VStack(spacing: 20) {
-                            circleOfFifthsCard
-                        }
-                        .frame(maxWidth: .infinity)
-
-                        // Right Column: Progression, Ear listener, Scales
-                        VStack(spacing: 20) {
+                    HStack(alignment: .top, spacing: 18) {
+                        circleOfFifthsCard
+                            .frame(maxWidth: .infinity)
+                        VStack(spacing: 16) {
                             progressionCard
                             listenCard
                             scalesCard
                         }
                         .frame(maxWidth: .infinity)
                     }
-                    .padding(.horizontal, 20)
+                    .padding(.horizontal, 18)
                 } else {
-                    // iPhone / Compact Screen: Stacked layout
-                    VStack(spacing: 16) {
+                    VStack(spacing: 14) {
                         circleOfFifthsCard
                         progressionCard
                         listenCard
@@ -75,444 +84,485 @@ public struct TheoryView: View {
                     .padding(.horizontal, 16)
                 }
             }
-            .padding(.top, 12)
-            .padding(.bottom, 32)
+            .padding(.top, 10)
+            .padding(.bottom, 28)
         }
+        .background(palette.background.ignoresSafeArea())
         .navigationTitle("Theory")
+        .onAppear {
+            if let k = MusicKey.parse(state.settings.theoryKey) {
+                theoryKey = k
+            }
+            if !state.settings.progression.isEmpty {
+                progression = state.settings.progression
+            }
+            progressionBpm = max(50, min(200, state.settings.bpm))
+        }
+        .onDisappear {
+            stopChordEar()
+            stopScalePractice()
+        }
     }
 
-    // MARK: - 1. Circle of Fifths Card
+    // MARK: - 1. Circle of Fifths (Major outer ring + Minor inner ring)
     private var circleOfFifthsCard: some View {
-        VStack(alignment: .leading, spacing: 14) {
-            HStack {
-                Image(systemName: "circle.grid.cross")
-                    .foregroundColor(.accentColor)
-                    .font(.headline)
-                Text("Circle of fifths")
-                    .font(.headline)
-                Spacer()
-                Text("Key signatures & related chords")
-                    .font(.caption)
-                    .foregroundColor(.secondary)
-            }
+        let pos = Circle.positionOf(key: theoryKey)
+        let sig = Circle.signature(position: pos)
+        let nbr = Circle.neighbors(position: pos)
+        let neighborSet = Set([nbr.left, nbr.home, nbr.right])
 
-            // Interactive Wheel
+        return CollapsibleCard(
+            title: "Circle of fifths",
+            summary: "\(theoryKey.name) · \(sig.text)",
+            icon: "circle.grid.cross",
+            initiallyExpanded: true
+        ) {
+            // Interactive Major (outer) + Minor (inner) Wheel
             ZStack {
                 SwiftUI.Circle()
-                    .stroke(Color.secondary.opacity(0.18), lineWidth: 36)
-                    .frame(width: 250, height: 250)
+                    .stroke(palette.surfaceVariant, lineWidth: 38)
+                    .frame(width: 244, height: 244)
 
+                SwiftUI.Circle()
+                    .stroke(palette.surfaceContainerHigh, lineWidth: 30)
+                    .frame(width: 162, height: 162)
+
+                // Outer Major ring (12 keys)
                 ForEach(0..<12, id: \.self) { i in
                     let keyItem = Circle.keyAt(position: i, minor: false)
-                    let angle = Double(i) * (360.0 / 12.0) - 90.0
+                    let angle = Double(i) * 30.0 - 90.0
                     let rad = angle * .pi / 180.0
-                    let x = 105.0 * cos(rad)
-                    let y = 105.0 * sin(rad)
                     let isSelected = theoryKey.tonic == keyItem.tonic && !theoryKey.minor
+                    let isNeighbor = neighborSet.contains(i)
 
                     Button {
-                        theoryKey = keyItem
-                        playKeyChord(keyItem)
+                        selectKey(keyItem)
                     } label: {
-                        Text(keyItem.name)
-                            .font(.system(size: isSelected ? 15 : 13, weight: isSelected ? .bold : .medium))
-                            .frame(width: 36, height: 36)
-                            .background(isSelected ? Color.accentColor : Color(uiColor: .systemBackground))
-                            .foregroundColor(isSelected ? .white : .primary)
+                        Text(Circle.majorLabels[i].split(separator: "/").first.map(String.init) ?? keyItem.name)
+                            .font(.system(size: isSelected ? 14 : 12, weight: isSelected ? .bold : .semibold))
+                            .frame(width: 34, height: 34)
+                            .background(isSelected ? palette.primary : (isNeighbor ? palette.primaryContainer : palette.surfaceContainerLowest))
+                            .foregroundColor(isSelected ? palette.onPrimary : (isNeighbor ? palette.onPrimaryContainer : palette.onSurface))
                             .clipShape(SwiftUI.Circle())
-                            .shadow(color: Color.black.opacity(isSelected ? 0.25 : 0.08), radius: isSelected ? 4 : 2)
                     }
                     .buttonStyle(.plain)
-                    .offset(x: x, y: y)
+                    .offset(x: 122.0 * cos(rad), y: 122.0 * sin(rad))
                 }
 
-                // Center Key Details
-                let sig = Circle.signature(position: Circle.positionOf(key: theoryKey))
-                VStack(spacing: 4) {
+                // Inner Relative Minor ring (12 keys)
+                ForEach(0..<12, id: \.self) { i in
+                    let keyItem = Circle.keyAt(position: i, minor: true)
+                    let angle = Double(i) * 30.0 - 90.0
+                    let rad = angle * .pi / 180.0
+                    let isSelected = theoryKey.tonic == keyItem.tonic && theoryKey.minor
+                    let isNeighbor = neighborSet.contains(i)
+
+                    Button {
+                        selectKey(keyItem)
+                    } label: {
+                        Text(keyItem.name)
+                            .font(.system(size: 10, weight: isSelected ? .bold : .medium))
+                            .frame(width: 30, height: 30)
+                            .background(isSelected ? palette.tertiary : (isNeighbor ? palette.secondaryContainer : palette.surfaceContainer))
+                            .foregroundColor(isSelected ? palette.onTertiary : (isNeighbor ? palette.onSecondaryContainer : palette.onSurfaceVariant))
+                            .clipShape(SwiftUI.Circle())
+                    }
+                    .buttonStyle(.plain)
+                    .offset(x: 81.0 * cos(rad), y: 81.0 * sin(rad))
+                }
+
+                // Center summary
+                VStack(spacing: 2) {
                     Text(theoryKey.name)
-                        .font(.system(size: 24, weight: .bold))
-                    Text(sig.text)
-                        .font(.system(size: 11))
-                        .foregroundColor(.secondary)
-                        .multilineTextAlignment(.center)
-                    Text("Relative: \(theoryKey.relativeMinor.name)")
-                        .font(.caption2)
-                        .foregroundColor(.accentColor)
-                        .bold()
+                        .font(.title2.weight(.bold))
+                        .foregroundColor(palette.onSurface)
+                    Text(theoryKey.minor ? "rel. \(theoryKey.relativeMajor.name)" : "rel. \(theoryKey.relativeMinor.name)")
+                        .font(.caption2.weight(.semibold))
+                        .foregroundColor(palette.primary)
                 }
             }
             .frame(maxWidth: .infinity)
-            .frame(height: 270)
-            .padding(.vertical, 8)
+            .frame(height: 284)
+
+            Text(sig.text)
+                .font(.caption)
+                .foregroundColor(palette.onSurfaceVariant)
+                .frame(maxWidth: .infinity, alignment: .center)
 
             Divider()
 
             // Diatonic chords grid
-            VStack(alignment: .leading, spacing: 10) {
-                HStack {
-                    Text("Diatonic chords in \(theoryKey.name)")
-                        .font(.subheadline)
-                        .fontWeight(.semibold)
-                    Spacer()
-                    Text("Tap to hear · Hold to add")
-                        .font(.caption2)
-                        .foregroundColor(.secondary)
+            HStack {
+                Text("Chords in \(theoryKey.name)")
+                    .font(.subheadline.weight(.semibold))
+                    .foregroundColor(palette.onSurface)
+                Spacer()
+                StudioChip("7ths", selected: showSevenths) {
+                    showSevenths.toggle()
                 }
+            }
 
-                let chords = Theory.diatonic(theoryKey)
-                LazyVGrid(columns: Array(repeating: GridItem(.flexible(), spacing: 8), count: sizeClass == .regular ? 4 : 4), spacing: 8) {
-                    ForEach(chords, id: \.degree) { dc in
+            let chords = Theory.diatonic(theoryKey, sevenths: showSevenths)
+            LazyVGrid(columns: Array(repeating: GridItem(.flexible(), spacing: 8), count: 4), spacing: 8) {
+                ForEach(chords, id: \.degree) { dc in
+                    Button {
+                        playChordNamed(dc.name)
+                    } label: {
+                        VStack(spacing: 2) {
+                            Text(dc.roman)
+                                .font(.caption2)
+                                .foregroundColor(palette.onSurfaceVariant)
+                            Text(dc.name)
+                                .font(.subheadline.weight(.bold))
+                                .foregroundColor(palette.onSurface)
+                                .lineLimit(1)
+                                .minimumScaleFactor(0.75)
+                        }
+                        .frame(maxWidth: .infinity)
+                        .padding(.vertical, 8)
+                        .background(palette.surfaceContainerHigh)
+                        .clipShape(RoundedRectangle(cornerRadius: StudioRadius.sm, style: .continuous))
+                    }
+                    .buttonStyle(.plain)
+                    .contextMenu {
+                        Button { playChordNamed(dc.name) } label: { Label("Play Chord", systemImage: "play.fill") }
                         Button {
-                            playChordNamed(dc.name)
-                        } label: {
-                            VStack(spacing: 3) {
-                                HStack(spacing: 2) {
-                                    Text(dc.roman)
-                                        .font(.caption2)
-                                        .foregroundColor(.secondary)
-                                    Image(systemName: "speaker.wave.1.fill")
-                                        .font(.system(size: 9))
-                                        .foregroundColor(.accentColor)
-                                }
-                                Text(dc.name)
-                                    .font(.headline)
-                                    .foregroundColor(.primary)
-                            }
-                            .frame(maxWidth: .infinity)
-                            .padding(.vertical, 10)
-                            .background(Color(uiColor: .secondarySystemBackground))
-                            .cornerRadius(10)
-                        }
-                        .buttonStyle(.plain)
-                        .contextMenu {
-                            Button {
-                                playChordNamed(dc.name)
-                            } label: {
-                                Label("Play Chord", systemImage: "play.fill")
-                            }
-
-                            Button {
-                                progression.append(dc.roman)
-                            } label: {
-                                Label("Add \(dc.roman) to Progression", systemImage: "plus")
-                            }
-                        }
+                            progression.append(dc.roman)
+                            state.settingsStore.update { $0.progression = progression }
+                        } label: { Label("Add \(dc.roman) to Progression", systemImage: "plus") }
+                        Button { state.openChordInLibrary(dc.name) } label: { Label("Show Fingering in Chords", systemImage: "music.note") }
                     }
                 }
             }
         }
-        .padding(18)
-        .background(Color(uiColor: .secondarySystemGroupedBackground))
-        .cornerRadius(16)
-        .shadow(color: Color.black.opacity(0.04), radius: 6, x: 0, y: 2)
     }
 
     // MARK: - 2. Progression Builder Card
     private var progressionCard: some View {
-        VStack(alignment: .leading, spacing: 14) {
-            HStack {
-                Image(systemName: "music.quarternote.3")
-                    .foregroundColor(.accentColor)
-                    .font(.headline)
-                Text("Progression builder")
-                    .font(.headline)
-                Spacer()
-                Text("Test & arrange chords")
-                    .font(.caption)
-                    .foregroundColor(.secondary)
-            }
-
-            // Controls & Presets
-            HStack {
+        let resolved = Theory.resolveAll(theoryKey, progression)
+        return CollapsibleCard(
+            title: "Progression builder",
+            summary: resolved.joined(separator: " – "),
+            icon: "music.quarternote.3",
+            initiallyExpanded: true
+        ) {
+            HStack(spacing: 8) {
                 Menu {
-                    Button("Pop 4-Chord (I - V - vi - IV)") {
-                        progression = ["I", "V", "vi", "IV"]
-                    }
-                    Button("Doo-Wop (I - vi - IV - V)") {
-                        progression = ["I", "vi", "IV", "V"]
-                    }
-                    Button("Jazz 2-5-1 (ii - V - I)") {
-                        progression = ["ii", "V", "I"]
-                    }
-                    Button("12-Bar Blues") {
-                        progression = ["I", "I", "I", "I", "IV", "IV", "I", "I", "V", "IV", "I", "V"]
+                    ForEach(Theory.progressions.filter { $0.minor == theoryKey.minor }) { p in
+                        Button("\(p.name) (\(p.steps.joined(separator: " – ")))") {
+                            progression = p.steps
+                            state.settingsStore.update { $0.progression = p.steps }
+                        }
                     }
                 } label: {
                     HStack(spacing: 4) {
                         Image(systemName: "wand.and.stars")
                         Text("Presets")
-                        Image(systemName: "chevron.down")
-                            .font(.caption2)
+                        Image(systemName: "chevron.down").font(.caption2)
                     }
-                    .font(.caption)
+                    .font(.caption.weight(.semibold))
                     .padding(.horizontal, 10)
                     .padding(.vertical, 6)
-                    .background(Color.secondary.opacity(0.12))
-                    .cornerRadius(8)
+                    .background(palette.surfaceContainerHigh)
+                    .foregroundColor(palette.onSurface)
+                    .clipShape(RoundedRectangle(cornerRadius: 8))
                 }
 
                 Spacer()
 
-                // Play loop button
                 Button {
-                    toggleProgressionPlayback()
+                    playProgression()
                 } label: {
+                    Label("Play", systemImage: "play.fill")
+                        .font(.caption.weight(.bold))
+                        .padding(.horizontal, 12)
+                        .padding(.vertical, 6)
+                        .background(palette.primary)
+                        .foregroundColor(palette.onPrimary)
+                        .clipShape(Capsule())
+                }
+                .buttonStyle(.plain)
+            }
+
+            FlowLayout(horizontalSpacing: 8, verticalSpacing: 8) {
+                ForEach(Array(progression.enumerated()), id: \.offset) { index, token in
+                    let chordName = Theory.resolve(theoryKey, token)
                     HStack(spacing: 6) {
-                        Image(systemName: isPlayingProgression ? "stop.fill" : "play.fill")
-                        Text(isPlayingProgression ? "Stop" : "Play Loop")
-                    }
-                    .font(.caption)
-                    .fontWeight(.semibold)
-                    .padding(.horizontal, 12)
-                    .padding(.vertical, 6)
-                    .background(isPlayingProgression ? Color.red : Color.accentColor)
-                    .foregroundColor(.white)
-                    .cornerRadius(8)
-                }
-            }
-
-            // Chords in progression
-            ScrollView(.horizontal, showsIndicators: false) {
-                HStack(spacing: 8) {
-                    ForEach(Array(progression.enumerated()), id: \.offset) { index, token in
-                        let resolved = Theory.resolve(theoryKey, token)
-                        VStack(spacing: 2) {
-                            Text(token)
-                                .font(.caption2)
-                                .foregroundColor(.secondary)
-                            Text(resolved)
-                                .font(.subheadline)
-                                .bold()
-                        }
-                        .padding(.horizontal, 14)
-                        .padding(.vertical, 8)
-                        .background(Color.accentColor.opacity(0.12))
-                        .cornerRadius(8)
-                        .overlay(alignment: .topTrailing) {
-                            Button {
-                                progression.remove(at: index)
-                            } label: {
-                                Image(systemName: "xmark.circle.fill")
-                                    .font(.system(size: 13))
-                                    .foregroundColor(.secondary)
-                            }
-                            .offset(x: 4, y: -4)
-                        }
-                    }
-
-                    // Add chord menu
-                    Menu {
-                        let chords = Theory.diatonic(theoryKey)
-                        ForEach(chords, id: \.degree) { dc in
-                            Button("\(dc.roman) (\(dc.name))") {
-                                progression.append(dc.roman)
+                        Button {
+                            playChordNamed(chordName)
+                        } label: {
+                            VStack(spacing: 1) {
+                                Text(token).font(.caption2).foregroundColor(palette.onSecondaryContainer.opacity(0.75))
+                                Text(chordName).font(.subheadline.weight(.bold)).foregroundColor(palette.onSecondaryContainer)
                             }
                         }
-                    } label: {
-                        VStack {
-                            Image(systemName: "plus")
+                        .buttonStyle(.plain)
+
+                        Button {
+                            progression.remove(at: index)
+                            state.settingsStore.update { $0.progression = progression }
+                        } label: {
+                            Image(systemName: "xmark.circle.fill")
                                 .font(.caption)
-                            Text("Add")
-                                .font(.caption2)
+                                .foregroundColor(palette.onSecondaryContainer.opacity(0.6))
                         }
-                        .frame(width: 48, height: 44)
-                        .background(Color.secondary.opacity(0.1))
-                        .cornerRadius(8)
+                        .buttonStyle(.plain)
                     }
+                    .padding(.horizontal, 10)
+                    .padding(.vertical, 6)
+                    .background(palette.secondaryContainer)
+                    .clipShape(RoundedRectangle(cornerRadius: StudioRadius.sm, style: .continuous))
                 }
-                .padding(.vertical, 6)
+
+                Menu {
+                    ForEach(Theory.diatonic(theoryKey, sevenths: showSevenths), id: \.degree) { dc in
+                        Button("\(dc.roman) (\(dc.name))") {
+                            progression.append(dc.roman)
+                            state.settingsStore.update { $0.progression = progression }
+                        }
+                    }
+                } label: {
+                    Label("Add", systemImage: "plus")
+                        .font(.caption.weight(.semibold))
+                        .padding(.horizontal, 10)
+                        .padding(.vertical, 10)
+                        .background(palette.surfaceContainerHigh)
+                        .foregroundColor(palette.onSurface)
+                        .clipShape(RoundedRectangle(cornerRadius: StudioRadius.sm, style: .continuous))
+                }
             }
 
-            // Send to Session button
             Button {
                 sendProgressionToSession()
             } label: {
-                HStack {
-                    Image(systemName: "square.and.arrow.up")
-                    Text("Send to Session")
-                }
-                .font(.caption)
-                .fontWeight(.medium)
-                .frame(maxWidth: .infinity)
-                .padding(.vertical, 8)
-                .background(Color(uiColor: .tertiarySystemGroupedBackground))
-                .cornerRadius(8)
+                Label("Start session with these chords", systemImage: "square.and.arrow.up")
+                    .font(.caption.weight(.semibold))
+                    .frame(maxWidth: .infinity)
+                    .padding(.vertical, 9)
+                    .background(palette.primaryContainer)
+                    .foregroundColor(palette.onPrimaryContainer)
+                    .clipShape(RoundedRectangle(cornerRadius: StudioRadius.sm, style: .continuous))
             }
+            .buttonStyle(.plain)
         }
-        .padding(18)
-        .background(Color(uiColor: .secondarySystemGroupedBackground))
-        .cornerRadius(16)
-        .shadow(color: Color.black.opacity(0.04), radius: 6, x: 0, y: 2)
     }
 
-    // MARK: - 3. What Chord Is This? (Ear listener)
+    // MARK: - 3. Real ChordEar Listener Card
     private var listenCard: some View {
-        VStack(alignment: .leading, spacing: 14) {
-            HStack {
-                Image(systemName: "ear")
-                    .foregroundColor(.accentColor)
-                    .font(.headline)
-                Text("What chord is this?")
-                    .font(.headline)
-                Spacer()
-                Text("Listens and names it")
-                    .font(.caption)
-                    .foregroundColor(.secondary)
-            }
-
-            Text("Play a chord on your instrument. The ear identifies active pitch classes and names the chord.")
+        CollapsibleCard(
+            title: "What chord is this?",
+            summary: heardChordName.isEmpty ? "Listens and names it" : heardChordName,
+            icon: "ear",
+            initiallyExpanded: true
+        ) {
+            Text("Strum a chord on your instrument. Real-time FFT chroma analysis identifies active pitch classes and names the chord.")
                 .font(.caption)
-                .foregroundColor(.secondary)
+                .foregroundColor(palette.onSurfaceVariant)
 
-            // 12 Chromagram Bars (matching NoteBars in TheorySection.kt)
+            // 12-bin live Chromagram bars
             HStack(alignment: .bottom, spacing: 4) {
                 ForEach(0..<12, id: \.self) { i in
-                    let strength = isListening ? chromagramStrengths[i] : 0.08
-                    let name = chromaticNames[i]
-                    let isHighlighted = isListening && (i == 0 || i == 4 || i == 7) // e.g. C-E-G
+                    let strength = isListeningChords ? chordSmooth[i] : 0.05
+                    let strong = isListeningChords && strength > 0.45
                     VStack(spacing: 4) {
                         RoundedRectangle(cornerRadius: 3)
-                            .fill(isHighlighted ? Color.accentColor : Color.secondary.opacity(0.25))
+                            .fill(strong ? palette.primary : palette.wave)
                             .frame(maxWidth: .infinity)
-                            .frame(height: CGFloat(max(10, strength * 50)))
-
-                        Text(name)
-                            .font(.system(size: 9, weight: isHighlighted ? .bold : .regular))
-                            .foregroundColor(isHighlighted ? .accentColor : .secondary)
+                            .frame(height: CGFloat(max(8, min(52, strength * 52))))
+                            .animation(.easeOut(duration: 0.1), value: strength)
+                        Text(chromaticNames[i])
+                            .font(.system(size: 9, weight: strong ? .bold : .regular))
+                            .foregroundColor(strong ? palette.primary : palette.onSurfaceVariant)
                     }
                 }
             }
             .frame(height: 70)
-            .padding(.vertical, 4)
 
-            HStack {
+            if let err = earError {
+                Text(err).font(.caption).foregroundColor(palette.error)
+            }
+
+            HStack(spacing: 12) {
                 Button {
-                    isListening.toggle()
-                    if isListening {
-                        startListeningAnimation()
-                    } else {
-                        heardChordName = ""
-                        heardNotes = []
-                    }
+                    if isListeningChords { stopChordEar() } else { startChordEar() }
                 } label: {
-                    HStack(spacing: 6) {
-                        Image(systemName: isListening ? "waveform.badge.microphone" : "mic.fill")
-                        Text(isListening ? "Listening..." : "Start Listening")
-                    }
-                    .font(.caption)
-                    .fontWeight(.semibold)
-                    .padding(.horizontal, 14)
-                    .padding(.vertical, 8)
-                    .background(isListening ? Color.red : Color.accentColor)
-                    .foregroundColor(.white)
-                    .cornerRadius(8)
+                    Label(isListeningChords ? "Stop Listening" : "Listen", systemImage: isListeningChords ? "stop.fill" : "mic.fill")
+                        .font(.caption.weight(.bold))
+                        .padding(.horizontal, 14)
+                        .padding(.vertical, 9)
+                        .background(isListeningChords ? palette.record : palette.primary)
+                        .foregroundColor(isListeningChords ? palette.onRecord : palette.onPrimary)
+                        .clipShape(Capsule())
                 }
+                .buttonStyle(.plain)
 
                 if !heardChordName.isEmpty {
-                    VStack(alignment: .leading, spacing: 1) {
+                    VStack(alignment: .leading, spacing: 2) {
                         Text(heardChordName)
-                            .font(.headline)
-                            .foregroundColor(.primary)
+                            .font(.title3.weight(.bold))
+                            .foregroundColor(palette.onSurface)
                         Text(heardNotes.joined(separator: " · "))
                             .font(.caption2)
-                            .foregroundColor(.secondary)
+                            .foregroundColor(palette.onSurfaceVariant)
                     }
-                    .padding(.leading, 8)
-
                     Spacer()
-
-                    Button("View in Chords") {
-                        state.selectedTab = .chords
+                    Button("Show fingering") {
+                        state.openChordInLibrary(heardChordName)
                     }
-                    .font(.caption2)
+                    .font(.caption.weight(.semibold))
                     .buttonStyle(.bordered)
                 }
             }
         }
-        .padding(18)
-        .background(Color(uiColor: .secondarySystemGroupedBackground))
-        .cornerRadius(16)
-        .shadow(color: Color.black.opacity(0.04), radius: 6, x: 0, y: 2)
     }
 
-    // MARK: - 4. Scales Reference Card
+    // MARK: - 4. Scales Reference + Live Scale Practice Card
     private var scalesCard: some View {
-        VStack(alignment: .leading, spacing: 14) {
-            HStack {
-                Image(systemName: "pianokeys")
-                    .foregroundColor(.accentColor)
-                    .font(.headline)
-                Text("Scales reference")
-                    .font(.headline)
+        let scale = selectedScale
+        let rootTonic = theoryKey.tonic
+        let pcs = Set(Scales.pitchClasses(root: rootTonic, scale: scale))
+        let spelled = Scales.names(root: theoryKey.tonicName, scale: scale)
+
+        return CollapsibleCard(
+            title: "Scales & practice",
+            summary: "\(theoryKey.tonicName) \(scale.name)",
+            icon: "pianokeys",
+            initiallyExpanded: true
+        ) {
+            HStack(spacing: 8) {
+                Menu {
+                    ForEach(Scales.all) { s in
+                        Button("\(s.name) — \(s.blurb)") {
+                            selectedScaleId = s.id
+                            if isPracticingScale { startScalePractice() }
+                        }
+                    }
+                } label: {
+                    HStack(spacing: 4) {
+                        Text("\(theoryKey.tonicName) \(scale.name)")
+                            .font(.subheadline.weight(.semibold))
+                        Image(systemName: "chevron.down").font(.caption2)
+                    }
+                    .padding(.horizontal, 10)
+                    .padding(.vertical, 6)
+                    .background(palette.surfaceContainerHigh)
+                    .foregroundColor(palette.onSurface)
+                    .clipShape(RoundedRectangle(cornerRadius: 8))
+                }
+
                 Spacer()
-                // Instrument switch
+
                 Picker("Instrument", selection: $scaleInstrument) {
                     Text("Guitar").tag("Guitar")
                     Text("Piano").tag("Piano")
                 }
                 .pickerStyle(.segmented)
-                .frame(width: 140)
+                .frame(width: 130)
             }
 
-            // Scale pattern selector
-            Picker("Scale Pattern", selection: $selectedScaleIndex) {
-                ForEach(0..<scalePatterns.count, id: \.self) { idx in
-                    Text(scalePatterns[idx].name).tag(idx)
+            Text("\(scale.blurb) · Notes: \(spelled.joined(separator: " "))")
+                .font(.caption)
+                .foregroundColor(palette.onSurfaceVariant)
+
+            // Play scale & Live Scale Practice row
+            HStack(spacing: 8) {
+                StudioChip("Hear scale", icon: "play.fill") {
+                    let midis = Scales.runMidis(root: rootTonic, scale: scale, low: 48, down: scalePracticeDown)
+                    SoundPreview.shared.playEvents(TheoryPlayback.run(midis), sound: state.settings.keySound)
+                }
+
+                StudioChip(
+                    isPracticingScale ? "Stop practice" : "Practice with mic",
+                    selected: isPracticingScale,
+                    icon: isPracticingScale ? "stop.fill" : "mic.fill"
+                ) {
+                    if isPracticingScale { stopScalePractice() } else { startScalePractice() }
+                }
+
+                StudioChip("Up & down", selected: scalePracticeDown) {
+                    scalePracticeDown.toggle()
+                    if isPracticingScale { startScalePractice() }
                 }
             }
-            .pickerStyle(.menu)
 
-            let scale = scalePatterns[selectedScaleIndex]
-            let rootTonic = theoryKey.tonic
-            let scalePitchClasses = scale.intervals.map { (rootTonic + $0) % 12 }
+            // Live Scale Practice Progress Strip
+            if let practice = scalePractice {
+                VStack(alignment: .leading, spacing: 6) {
+                    if practice.isDone {
+                        Label("Scale complete!", systemImage: "checkmark.circle.fill")
+                            .font(.subheadline.weight(.bold))
+                            .foregroundColor(palette.good)
+                    } else if let nextPc = practice.nextTarget {
+                        HStack {
+                            Text("Play next: \(Spelling.name(nextPc, flats: theoryKey.flats))")
+                                .font(.subheadline.weight(.bold))
+                                .foregroundColor(palette.primary)
+                            Spacer()
+                            if let wrong = practice.lastWrong {
+                                Text("Heard \(Spelling.name(wrong, flats: theoryKey.flats))")
+                                    .font(.caption.weight(.semibold))
+                                    .foregroundColor(palette.warn)
+                            }
+                            Text("\(practice.index)/\(practice.targets.count)")
+                                .font(.caption.monospacedDigit())
+                                .foregroundColor(palette.onSurfaceVariant)
+                        }
+                    }
+
+                    FlowLayout(horizontalSpacing: 5, verticalSpacing: 5) {
+                        ForEach(Array(practice.targets.enumerated()), id: \.offset) { idx, pc in
+                            let done = idx < practice.index
+                            let current = idx == practice.index
+                            Text(Spelling.name(pc, flats: theoryKey.flats))
+                                .font(.caption2.weight(.bold))
+                                .padding(.horizontal, 8)
+                                .padding(.vertical, 4)
+                                .background(done ? palette.good.opacity(0.25) : (current ? palette.primary : palette.surfaceContainerHigh))
+                                .foregroundColor(done ? palette.good : (current ? palette.onPrimary : palette.onSurfaceVariant))
+                                .clipShape(Capsule())
+                        }
+                    }
+                }
+                .padding(10)
+                .background(palette.surfaceContainerHigh)
+                .clipShape(RoundedRectangle(cornerRadius: StudioRadius.sm, style: .continuous))
+            }
 
             if scaleInstrument == "Guitar" {
-                fretboardDiagram(scalePitchClasses: Set(scalePitchClasses), rootTonic: rootTonic)
+                fretboardDiagram(scalePitchClasses: pcs, rootTonic: rootTonic)
             } else {
-                pianoDiagram(scalePitchClasses: Set(scalePitchClasses), rootTonic: rootTonic)
+                pianoDiagram(scalePitchClasses: pcs, rootTonic: rootTonic)
             }
         }
-        .padding(18)
-        .background(Color(uiColor: .secondarySystemGroupedBackground))
-        .cornerRadius(16)
-        .shadow(color: Color.black.opacity(0.04), radius: 6, x: 0, y: 2)
     }
 
-    // MARK: - Guitar Fretboard Diagram
     private func fretboardDiagram(scalePitchClasses: Set<Int>, rootTonic: Int) -> some View {
-        let stringTunings = [4, 11, 7, 2, 9, 4] // E4, B3, G3, D3, A2, E2
+        let openMidis = [64, 59, 55, 50, 45, 40]
         return VStack(spacing: 3) {
             ForEach(0..<6, id: \.self) { stringIdx in
-                let openPitch = stringTunings[stringIdx]
+                let openMidi = openMidis[stringIdx]
                 HStack(spacing: 2) {
                     ForEach(0...12, id: \.self) { fret in
-                        let pitch = (openPitch + fret) % 12
+                        let midi = openMidi + fret
+                        let pitch = midi % 12
                         let inScale = scalePitchClasses.contains(pitch)
                         let isRoot = pitch == rootTonic
-
                         Button {
-                            let midi = 40 + (5 - stringIdx) * 5 + fret // approximate standard MIDI
-                            SoundPreview.shared.playMidi(midi)
+                            SoundPreview.shared.playEvents([NoteEvent(at: 0, len: 1.0, midi: midi, vel: 0.8, timbre: .pluck)])
                         } label: {
                             ZStack {
                                 Rectangle()
-                                    .fill(fret == 0 ? Color.secondary.opacity(0.12) : Color.clear)
+                                    .fill(fret == 0 ? palette.surfaceVariant : Color.clear)
                                     .overlay(alignment: .trailing) {
-                                        Rectangle()
-                                            .fill(Color.secondary.opacity(0.35))
-                                            .frame(width: 1)
+                                        Rectangle().fill(palette.outlineVariant).frame(width: 1)
                                     }
-
-                                Rectangle()
-                                    .fill(Color.secondary.opacity(0.5))
-                                    .frame(height: CGFloat(1.0 + Double(stringIdx) * 0.3))
-
+                                Rectangle().fill(palette.outline.opacity(0.5)).frame(height: CGFloat(1.0 + Double(stringIdx) * 0.25))
                                 if inScale {
                                     SwiftUI.Circle()
-                                        .fill(isRoot ? Color.accentColor : Color.secondary.opacity(0.75))
+                                        .fill(isRoot ? palette.primary : palette.secondary)
                                         .frame(width: isRoot ? 16 : 13, height: isRoot ? 16 : 13)
                                         .overlay {
-                                            Text(chromaticNames[pitch])
+                                            Text(Spelling.name(pitch, flats: theoryKey.flats))
                                                 .font(.system(size: 7, weight: .bold))
                                                 .foregroundColor(.white)
                                         }
@@ -525,21 +575,17 @@ public struct TheoryView: View {
                     }
                 }
             }
-            // Fret Numbers
             HStack(spacing: 2) {
                 ForEach(0...12, id: \.self) { fret in
                     Text("\(fret)")
                         .font(.system(size: 8))
-                        .foregroundColor(.secondary)
+                        .foregroundColor(palette.onSurfaceVariant)
                         .frame(maxWidth: .infinity)
                 }
             }
-            .padding(.top, 4)
         }
-        .padding(.vertical, 6)
     }
 
-    // MARK: - Piano Diagram
     private func pianoDiagram(scalePitchClasses: Set<Int>, rootTonic: Int) -> some View {
         HStack(spacing: 2) {
             ForEach(0..<24, id: \.self) { keyIndex in
@@ -549,91 +595,205 @@ public struct TheoryView: View {
                 let isRoot = pitch == rootTonic
 
                 Button {
-                    SoundPreview.shared.playMidi(60 + keyIndex - 12)
+                    SoundPreview.shared.playMidi(48 + keyIndex, sound: state.settings.keySound)
                 } label: {
                     ZStack(alignment: .bottom) {
                         Rectangle()
-                            .fill(isBlack ? Color.black.opacity(0.85) : Color(uiColor: .systemBackground))
-                            .overlay(
-                                Rectangle()
-                                    .stroke(Color.secondary.opacity(0.2), lineWidth: 0.5)
-                            )
+                            .fill(isBlack ? InstrumentColors.ebony : InstrumentColors.ivory)
+                            .overlay(Rectangle().stroke(InstrumentColors.keyLine.opacity(0.4), lineWidth: 0.5))
                         if inScale {
                             SwiftUI.Circle()
-                                .fill(isRoot ? Color.accentColor : Color.blue.opacity(0.7))
-                                .frame(width: 10, height: 10)
-                                .padding(.bottom, 6)
+                                .fill(isRoot ? palette.primary : palette.tertiary)
+                                .frame(width: 9, height: 9)
+                                .padding(.bottom, 5)
                         }
                     }
-                    .frame(width: isBlack ? 11 : 16, height: isBlack ? 54 : 80)
+                    .frame(maxWidth: .infinity)
+                    .frame(height: isBlack ? 52 : 78)
                 }
                 .buttonStyle(.plain)
             }
         }
-        .frame(maxWidth: .infinity)
-        .padding(.vertical, 8)
     }
 
-    // MARK: - Audio Helpers
-    private func playKeyChord(_ key: MusicKey) {
-        let rootMidi = 60 + key.tonic
-        let isMinor = key.minor
-        let thirdMidi = rootMidi + (isMinor ? 3 : 4)
-        let fifthMidi = rootMidi + 7
-        SoundPreview.shared.playChord(midis: [rootMidi, thirdMidi, fifthMidi])
+    // MARK: - Actions & Real Mic DSP
+    private func selectKey(_ key: MusicKey) {
+        theoryKey = key
+        state.settingsStore.update { $0.theoryKey = key.name }
+        playChordNamed(key.name)
     }
 
     private func playChordNamed(_ name: String) {
-        if let shape = ChordVoicings.of(name).first {
-            SoundPreview.shared.playChord(midis: shape.toMidis())
-        } else {
-            playKeyChord(theoryKey)
+        let events = TheoryPlayback.chord(name)
+        if !events.isEmpty {
+            SoundPreview.shared.playEvents(events, sound: state.settings.keySound)
         }
     }
 
-    private func toggleProgressionPlayback() {
-        isPlayingProgression.toggle()
-        if isPlayingProgression {
-            Task {
-                while isPlayingProgression {
-                    for token in progression {
-                        if !isPlayingProgression { break }
-                        let resolved = Theory.resolve(theoryKey, token)
-                        playChordNamed(resolved)
-                        try? await Task.sleep(nanoseconds: 700_000_000)
-                    }
+    private func playProgression() {
+        let names = Theory.resolveAll(theoryKey, progression)
+        let events = TheoryPlayback.progression(names, bpm: progressionBpm)
+        SoundPreview.shared.playEvents(events, sound: state.settings.keySound)
+    }
+
+    private func startChordEar() {
+        earError = nil
+        shownChord = nil
+        challengerChord = nil
+        challengerWins = 0
+        quietCount = 0
+        chordSmooth = [Double](repeating: 0.0, count: 12)
+        heardChordName = ""
+        heardNotes = []
+
+        let err = micHub.start(
+            owner: Self.chordEarOwner,
+            bufferSize: 4096,
+            onPreempted: {
+                DispatchQueue.main.async {
+                    self.heardChordName = ""
+                    self.heardNotes = []
+                }
+            },
+            onSamples: { samples, rate in
+                DispatchQueue.main.async {
+                    self.processChordAudio(samples: samples, sampleRate: rate)
                 }
             }
+        )
+        if let err = err { earError = err }
+    }
+
+    private func stopChordEar() {
+        micHub.stop(owner: Self.chordEarOwner)
+        heardChordName = ""
+        heardNotes = []
+        chordSmooth = [Double](repeating: 0.0, count: 12)
+    }
+
+    private func processChordAudio(samples: [Float], sampleRate: Int) {
+        let winSize = 16384
+        if samples.count >= winSize {
+            chordRing = Array(samples.suffix(winSize))
+        } else {
+            let keep = winSize - samples.count
+            chordRing.replaceSubrange(0..<keep, with: chordRing[samples.count..<winSize])
+            chordRing.replaceSubrange(keep..<winSize, with: samples)
+        }
+
+        if chromaAnalyzer.level == 0 && sampleRate != 44100 {
+            chromaAnalyzer = ChromaAnalyzer(rate: sampleRate, size: winSize)
+        }
+        let chroma = chromaAnalyzer.analyze(samples: chordRing)
+        if chroma.allSatisfy({ $0 == 0.0 }) {
+            quietCount += 1
+            if quietCount > 6 {
+                chordSmooth = [Double](repeating: 0.0, count: 12)
+                shownChord = nil
+                challengerChord = nil
+                heardChordName = ""
+                heardNotes = []
+            }
+            return
+        }
+        quietCount = 0
+        for i in 0..<12 {
+            chordSmooth[i] = 0.55 * chordSmooth[i] + 0.45 * chroma[i]
+        }
+
+        guard let best = ChordMatcher.rank(chroma: chordSmooth, bass: chromaAnalyzer.bass, limit: 1).first else { return }
+        let minScore = 0.72
+        guard best.score >= minScore else { return }
+
+        if best.name == shownChord {
+            challengerChord = nil
+            challengerWins = 0
+        } else {
+            if best.name == challengerChord {
+                challengerWins += 1
+            } else {
+                challengerChord = best.name
+                challengerWins = 1
+            }
+            if shownChord == nil || challengerWins >= 2 {
+                shownChord = best.name
+                challengerChord = nil
+                challengerWins = 0
+            }
+        }
+        if shownChord == best.name {
+            heardChordName = best.name
+            heardNotes = ChordNotes.of(best.name)
+            heardConfidence = Float(max(0.0, min(1.0, (best.score - minScore) / (1.0 - minScore))))
         }
     }
 
-    private func startListeningAnimation() {
-        Task {
-            for _ in 0..<8 {
-                if !isListening { break }
-                chromagramStrengths = (0..<12).map { _ in Double.random(in: 0.1...0.9) }
-                try? await Task.sleep(nanoseconds: 200_000_000)
+    private func startScalePractice() {
+        let targets = Scales.run(root: theoryKey.tonic, scale: selectedScale, down: scalePracticeDown)
+        scalePractice = ScalePractice(targets: targets, needed: 3)
+        scalePracticeVerdict = .none
+        let err = micHub.start(
+            owner: Self.scalePracticeOwner,
+            bufferSize: 2048,
+            onPreempted: {
+                // Ends cleanly if chord listening or recording takes over the microphone (commit 0a3ae33)
+                DispatchQueue.main.async {
+                    self.scalePractice = nil
+                }
+            },
+            onSamples: { samples, rate in
+                DispatchQueue.main.async {
+                    self.processScalePracticeAudio(samples: samples, sampleRate: rate)
+                }
             }
-            if isListening {
-                heardChordName = "C Major"
-                heardNotes = ["C", "E", "G"]
-                chromagramStrengths = [0.95, 0.05, 0.05, 0.05, 0.88, 0.05, 0.05, 0.92, 0.05, 0.05, 0.05, 0.05]
+        )
+        if err != nil {
+            scalePractice = nil
+        }
+    }
+
+    private func stopScalePractice() {
+        micHub.stop(owner: Self.scalePracticeOwner)
+        scalePractice = nil
+    }
+
+    private func processScalePracticeAudio(samples: [Float], sampleRate: Int) {
+        guard let practice = scalePractice else { return }
+        let winSize = scalePracticeRing.count
+        if samples.count >= winSize {
+            scalePracticeRing = Array(samples.suffix(winSize))
+        } else {
+            let keep = winSize - samples.count
+            scalePracticeRing.replaceSubrange(0..<keep, with: scalePracticeRing[samples.count..<winSize])
+            scalePracticeRing.replaceSubrange(keep..<winSize, with: samples)
+        }
+        if Yin.rms(scalePracticeRing) < 0.01 {
+            _ = practice.hear(nil)
+            return
+        }
+        if let hz = Yin.detect(samples: scalePracticeRing, sampleRate: sampleRate, minHz: 60, maxHz: 1100) {
+            let midi = Int(round(69.0 + 12.0 * log(Double(hz) / 440.0) / log(2.0)))
+            scalePracticeVerdict = practice.hear(midi % 12)
+            // Trigger SwiftUI refresh by mutating state
+            scalePractice = practice
+            if practice.isDone {
+                micHub.stop(owner: Self.scalePracticeOwner)
             }
         }
     }
 
     private func sendProgressionToSession() {
-        let chords = progression.compactMap { Theory.resolve(theoryKey, $0) }
+        let chords = Theory.resolveAll(theoryKey, progression)
         let chordLine = chords.map { "[\($0)]" }.joined(separator: "    ")
-        let lyricsTemplate = "\(chordLine)\n\n\(chordLine)\n"
         let idea = Idea(
             title: "Progression in \(theoryKey.name)",
-            lyrics: lyricsTemplate,
+            lyrics: "\(chordLine)\n\n\(chordLine)\n",
             bpm: progressionBpm,
-            musicalKey: theoryKey.name
+            musicalKey: theoryKey.name,
+            chordSet: chords.joined(separator: " ")
         )
         state.repository.upsertIdea(idea)
         state.activeIdeaId = idea.id
-        state.selectedTab = .sessions
+        state.navPath = [.idea(idea.id)]
     }
 }
