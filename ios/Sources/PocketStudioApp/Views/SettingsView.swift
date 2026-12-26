@@ -78,6 +78,8 @@ public struct SettingsView: View {
                     }
                 }
                 .tint(palette.primary)
+                // The menu keeps the color it was made with, so another theme needs a new one.
+                .id(palette.primary)
 
                 Toggle("Light keys while music plays", isOn: Binding(
                     get: { state.settings.showNotesOnKeys },
