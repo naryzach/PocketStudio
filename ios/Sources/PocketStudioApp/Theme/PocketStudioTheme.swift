@@ -46,6 +46,7 @@ public struct StudioPalette: Equatable, Sendable {
     public let outlineVariant: Color
 
     public let error: Color
+    public let onError: Color
     public let errorContainer: Color
     public let onErrorContainer: Color
 
@@ -91,6 +92,7 @@ public struct StudioPalette: Equatable, Sendable {
         outlineVariant: Color(hex: 0xD0CCBF),
 
         error: Color(hex: 0xBA1A1A),
+        onError: .white,
         errorContainer: Color(hex: 0xFFDAD6),
         onErrorContainer: Color(hex: 0x410002),
 
@@ -136,6 +138,7 @@ public struct StudioPalette: Equatable, Sendable {
         outlineVariant: Color(hex: 0x3D414A),
 
         error: Color(hex: 0xFFB4AB),
+        onError: Color(hex: 0x690005),
         errorContainer: Color(hex: 0x93000A),
         onErrorContainer: Color(hex: 0xFFDAD6),
 
@@ -322,6 +325,9 @@ public struct CollapsibleCard<Content: View>: View {
                 .contentShape(Rectangle())
             }
             .buttonStyle(.plain)
+            .accessibilityLabel(title)
+            .accessibilityValue(expanded ? "Open" : summary.isEmpty ? "Closed" : "Closed, \(summary)")
+            .accessibilityAddTraits(.isHeader)
 
             if expanded {
                 VStack(alignment: .leading, spacing: 12) {
@@ -351,40 +357,37 @@ public struct FlowLayout: Layout {
         self.verticalSpacing = verticalSpacing
     }
 
-    public func sizeThatFits(proposal: ProposedViewSize, subviews: Subviews, cache: inout ()) -> CGSize {
-        let maxWidth = proposal.width ?? .infinity
+    private func place(_ subviews: Subviews, in maxWidth: CGFloat) -> (frames: [CGRect], size: CGSize) {
+        var frames: [CGRect] = []
         var x: CGFloat = 0
         var y: CGFloat = 0
         var rowHeight: CGFloat = 0
-
+        var width: CGFloat = 0
         for view in subviews {
-            let size = view.sizeThatFits(.unspecified)
+            var size = view.sizeThatFits(.unspecified)
+            // One that is wider than the screen gets as much as there is.
+            if size.width > maxWidth { size = view.sizeThatFits(ProposedViewSize(width: maxWidth, height: nil)) }
+            size.width = min(size.width, maxWidth)
             if x + size.width > maxWidth && x > 0 {
                 x = 0
                 y += rowHeight + verticalSpacing
                 rowHeight = 0
             }
+            frames.append(CGRect(origin: CGPoint(x: x, y: y), size: size))
+            width = max(width, x + size.width)
             rowHeight = max(rowHeight, size.height)
             x += size.width + horizontalSpacing
         }
-        return CGSize(width: min(maxWidth, x), height: y + rowHeight)
+        return (frames, CGSize(width: width, height: y + rowHeight))
+    }
+
+    public func sizeThatFits(proposal: ProposedViewSize, subviews: Subviews, cache: inout ()) -> CGSize {
+        place(subviews, in: proposal.width ?? .infinity).size
     }
 
     public func placeSubviews(in bounds: CGRect, proposal: ProposedViewSize, subviews: Subviews, cache: inout ()) {
-        var x = bounds.minX
-        var y = bounds.minY
-        var rowHeight: CGFloat = 0
-
-        for view in subviews {
-            let size = view.sizeThatFits(.unspecified)
-            if x + size.width > bounds.maxX && x > bounds.minX {
-                x = bounds.minX
-                y += rowHeight + verticalSpacing
-                rowHeight = 0
-            }
-            view.place(at: CGPoint(x: x, y: y), proposal: ProposedViewSize(size))
-            rowHeight = max(rowHeight, size.height)
-            x += size.width + horizontalSpacing
+        for (view, frame) in zip(subviews, place(subviews, in: bounds.width).frames) {
+            view.place(at: CGPoint(x: bounds.minX + frame.minX, y: bounds.minY + frame.minY), proposal: ProposedViewSize(frame.size))
         }
     }
 }
@@ -418,6 +421,7 @@ public struct StudioChip: View {
                 if let icon = icon {
                     Image(systemName: icon)
                         .font(.caption.weight(.semibold))
+                        .accessibilityHidden(true)
                 }
                 Text(label)
                     .font(.subheadline.weight(selected ? .semibold : .medium))
@@ -425,6 +429,7 @@ public struct StudioChip: View {
                 if let trailing = trailingIcon {
                     Image(systemName: trailing)
                         .font(.caption2.weight(.semibold))
+                        .accessibilityHidden(true)
                 }
             }
             .padding(.horizontal, 12)
@@ -438,6 +443,163 @@ public struct StudioChip: View {
             )
         }
         .buttonStyle(.plain)
+        .accessibilityLabel(label)
+        .accessibilityAddTraits(selected ? .isSelected : [])
+    }
+}
+
+/// A row that tells what the app is busy with.
+struct JobRow: View {
+    @Environment(\.studioPalette) private var palette
+    let title: String
+
+    init(_ title: String) { self.title = title }
+
+    var body: some View {
+        HStack(spacing: 10) {
+            ProgressView()
+            Text(title)
+                .font(.subheadline.weight(.semibold))
+                .foregroundColor(palette.onSurface)
+        }
+        .accessibilityElement(children: .combine)
+    }
+}
+
+/// A small field for a whole number. Empty means 0, which stands for "not set".
+struct NumberBox: View {
+    @Environment(\.studioPalette) private var palette
+    let label: String
+    let value: Int
+    let range: ClosedRange<Int>
+    let onChange: (Int) -> Void
+
+    @State private var text: String
+    @FocusState private var isFocused: Bool
+
+    init(_ label: String, value: Int, range: ClosedRange<Int>, onChange: @escaping (Int) -> Void) {
+        self.label = label
+        self.value = value
+        self.range = range
+        self.onChange = onChange
+        _text = State(initialValue: Self.shown(value))
+    }
+
+    private static func shown(_ value: Int) -> String { value > 0 ? String(value) : "" }
+
+    var body: some View {
+        TextField("–", text: $text)
+            .keyboardType(.numberPad)
+            .multilineTextAlignment(.center)
+            .font(.subheadline.monospacedDigit())
+            .foregroundColor(palette.onSurface)
+            .frame(height: 34)
+            .background(palette.surfaceContainerHighest)
+            .clipShape(RoundedRectangle(cornerRadius: 8, style: .continuous))
+            .focused($isFocused)
+            .accessibilityLabel(label)
+            .onChange(of: text) { new in
+                guard isFocused else { return }
+                // Half a number, such as the 1 of 120, is not taken over. It is put right when the field is left.
+                let number = Int(new) ?? 0
+                if new.isEmpty || range.contains(number) { onChange(number) }
+            }
+            .onChange(of: isFocused) { now in
+                guard now else {
+                    if let number = Int(text), number > 0, !range.contains(number) {
+                        let nearest = min(range.upperBound, max(range.lowerBound, number))
+                        text = Self.shown(nearest)
+                        onChange(nearest)
+                    } else {
+                        text = Self.shown(value)
+                    }
+                    return
+                }
+                // What is typed takes the place of the old number, wherever the finger landed.
+                DispatchQueue.main.async {
+                    UIApplication.shared.sendAction(#selector(UIResponder.selectAll(_:)), to: nil, from: nil, for: nil)
+                }
+            }
+            .onChange(of: value) { new in
+                if !isFocused { text = Self.shown(new) }
+            }
+    }
+}
+
+/// The sound of a take as bars. Tap it, or slide along it, to go to a place.
+struct Waveform: View {
+    @Environment(\.studioPalette) private var palette
+    let peaks: [Float]
+    let progress: Double
+    var loop: ClosedRange<Double>?
+    var height: CGFloat = 44
+    let onSeek: (Double) -> Void
+
+    /// Nil until it is clear whether the finger slides along the sound or scrolls the page.
+    @State private var isSliding: Bool? = nil
+
+    var body: some View {
+        GeometryReader { space in
+            Canvas { context, size in
+                if let loop {
+                    let area = CGRect(x: loop.lowerBound * size.width, y: 0, width: max(2, (loop.upperBound - loop.lowerBound) * size.width), height: size.height)
+                    context.fill(Path(roundedRect: area, cornerRadius: 4), with: .color(palette.primaryContainer.opacity(0.7)))
+                }
+                let count = max(1, Int(size.width / 5))
+                let bars = Self.bars(peaks, count: count)
+                let step = size.width / CGFloat(count)
+                for (i, amp) in bars.enumerated() {
+                    let tall = max(3, CGFloat(amp) * (size.height - 4))
+                    let bar = CGRect(x: CGFloat(i) * step + 1, y: (size.height - tall) / 2, width: max(1, step - 2), height: tall)
+                    let isPlayed = progress > 0 && Double(i) / Double(count) < progress
+                    context.fill(Path(roundedRect: bar, cornerRadius: 1.5), with: .color(isPlayed ? palette.wavePlayed : palette.wave))
+                }
+            }
+            .contentShape(Rectangle())
+            .onTapGesture(coordinateSpace: .local) { onSeek(Self.part(of: $0.x, space.size.width)) }
+            // The page has to scroll under a finger that moves up or down, so only a sideways one counts.
+            .simultaneousGesture(
+                DragGesture(minimumDistance: 10)
+                    .onChanged { drag in
+                        let slides = isSliding ?? (abs(drag.translation.width) > abs(drag.translation.height))
+                        isSliding = slides
+                        if slides { onSeek(Self.part(of: drag.location.x, space.size.width)) }
+                    }
+                    .onEnded { _ in isSliding = nil }
+            )
+        }
+        .frame(height: height)
+        .accessibilityElement()
+        .accessibilityLabel("Position")
+        .accessibilityValue("\(Int((progress * 100).rounded())) percent")
+        .accessibilityAdjustableAction { direction in
+            switch direction {
+            case .increment: onSeek(min(1, progress + 0.05))
+            case .decrement: onSeek(max(0, progress - 0.05))
+            @unknown default: break
+            }
+        }
+    }
+
+    private static func part(of x: CGFloat, _ width: CGFloat) -> Double { max(0, min(1, Double(x / max(1, width)))) }
+
+    /// The loudest of each stretch, so that the bars stand for the whole take. Without any, the line is flat.
+    static func bars(_ peaks: [Float], count: Int) -> [Float] {
+        guard count > 0 else { return [] }
+        guard !peaks.isEmpty else { return Array(repeating: 0, count: count) }
+        return (0..<count).map { i in
+            let from = i * peaks.count / count
+            let to = max(from + 1, (i + 1) * peaks.count / count)
+            return peaks[from..<min(to, peaks.count)].max() ?? 0
+        }
+    }
+}
+
+enum Keyboard {
+    static func close() {
+        #if canImport(UIKit)
+        UIApplication.shared.sendAction(#selector(UIResponder.resignFirstResponder), to: nil, from: nil, for: nil)
+        #endif
     }
 }
 

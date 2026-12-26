@@ -95,16 +95,16 @@ public enum Wav {
         while pos + 8 <= headData.count {
             let id = String(decoding: headData[pos..<pos+4], as: UTF8.self)
             let chunkSize = headData.withUnsafeBytes { ptr in
-                ptr.load(fromByteOffset: pos + 4, as: UInt32.self).littleEndian
+                ptr.loadUnaligned(fromByteOffset: pos + 4, as: UInt32.self).littleEndian
             }
             let size = Int64(chunkSize)
             let body = pos + 8
 
             if id == "fmt " {
                 if body + 16 <= headData.count {
-                    channels = Int(headData.withUnsafeBytes { $0.load(fromByteOffset: body + 2, as: UInt16.self).littleEndian })
-                    sampleRate = Int(headData.withUnsafeBytes { $0.load(fromByteOffset: body + 4, as: UInt32.self).littleEndian })
-                    bits = Int(headData.withUnsafeBytes { $0.load(fromByteOffset: body + 14, as: UInt16.self).littleEndian })
+                    channels = Int(headData.withUnsafeBytes { $0.loadUnaligned(fromByteOffset: body + 2, as: UInt16.self).littleEndian })
+                    sampleRate = Int(headData.withUnsafeBytes { $0.loadUnaligned(fromByteOffset: body + 4, as: UInt32.self).littleEndian })
+                    bits = Int(headData.withUnsafeBytes { $0.loadUnaligned(fromByteOffset: body + 14, as: UInt16.self).littleEndian })
                 }
             } else if id == "data" {
                 let available = fileLen - Int64(body)
@@ -124,6 +124,18 @@ public enum Wav {
         return nil
     }
 
+    /// Brings the header of a recording that was broken off in line with what is in the file.
+    public static func repair(url: URL) {
+        guard let info = info(url: url), info.dataOffset == Int64(headerSize),
+              let size = (try? FileManager.default.attributesOfItem(atPath: url.path)[.size] as? NSNumber)?.int64Value,
+              let handle = try? FileHandle(forWritingTo: url) else { return }
+        defer { try? handle.close() }
+        let frameBytes = Int64(info.channels * 2)
+        let bytes = (size - Int64(headerSize)) / frameBytes * frameBytes
+        guard bytes != info.dataBytes || bytes > 0 else { return }
+        try? handle.write(contentsOf: header(sampleRate: info.sampleRate, channels: info.channels, dataBytes: bytes))
+    }
+
     public static func peaks(url: URL, buckets: Int = 128) -> [UInt8] {
         guard let info = info(url: url) else { return [] }
         guard let handle = try? FileHandle(forReadingFrom: url) else { return [] }
@@ -133,28 +145,31 @@ public enum Wav {
         if frames <= 0 { return [] }
 
         var result = [UInt8](repeating: 0, count: buckets)
-        let framesPerBucket = max(1, frames / Int64(buckets))
         let frameBytes = info.channels * 2
 
+        // Looks at a few places in every part, which is enough to draw it, also for an hour of music.
+        let looks: Int64 = 8
+        let lookFrames: Int64 = 256
         for b in 0..<buckets {
-            let startFrame = Int64(b) * framesPerBucket
-            if startFrame >= frames { break }
-            let endFrame = min(frames, startFrame + framesPerBucket)
-            let countToRead = Int(min(endFrame - startFrame, 256))
-
-            try? handle.seek(toOffset: UInt64(info.dataOffset + startFrame * Int64(frameBytes)))
-            if let chunk = try? handle.read(upToCount: countToRead * frameBytes) {
-                var maxVal: Int16 = 0
-                chunk.withUnsafeBytes { rawPtr in
-                    let shorts = rawPtr.bindMemory(to: Int16.self)
-                    for s in shorts {
-                        let sample = Int16(littleEndian: s)
-                        let absVal = sample == Int16.min ? Int16.max : abs(sample)
-                        if absVal > maxVal { maxVal = absVal }
+            let startFrame = Int64(b) * frames / Int64(buckets)
+            let endFrame = max(startFrame + 1, Int64(b + 1) * frames / Int64(buckets))
+            guard startFrame < frames else { break }
+            let length = min(frames, endFrame) - startFrame
+            var loudest = 0
+            for look in 0..<(length <= looks * lookFrames ? 1 : looks) {
+                let isWhole = length <= looks * lookFrames
+                let from = startFrame + (isWhole ? 0 : look * length / looks)
+                let count = isWhole ? length : lookFrames
+                guard (try? handle.seek(toOffset: UInt64(info.dataOffset + from * Int64(frameBytes)))) != nil,
+                      let chunk = try? handle.read(upToCount: Int(count) * frameBytes) else { continue }
+                chunk.withUnsafeBytes { raw in
+                    for at in stride(from: 0, to: raw.count - 1, by: 2) {
+                        let sample = Int16(littleEndian: raw.loadUnaligned(fromByteOffset: at, as: Int16.self))
+                        loudest = max(loudest, abs(Int(sample)))
                     }
                 }
-                result[b] = UInt8((Int(maxVal) * 255) / 32767)
             }
+            result[b] = UInt8(min(255, loudest * 255 / 32767))
         }
         return result
     }
@@ -171,23 +186,15 @@ public final class WavWriter {
         self.url = url
         self.sampleRate = sampleRate
         self.channels = channels
-        FileManager.default.createFile(atPath: url.path, contents: nil, attributes: nil)
-        let handle = try FileHandle(forWritingTo: url)
-        self.fileHandle = handle
-        let placeholder = Data(count: Wav.headerSize)
-        try handle.write(contentsOf: placeholder)
+        // The header is good from the start: a length of 0 means "to the end of the file".
+        try Wav.header(sampleRate: sampleRate, channels: channels, dataBytes: 0).write(to: url)
+        fileHandle = try FileHandle(forWritingTo: url)
+        try fileHandle.seekToEnd()
     }
 
     public func write(samples: [Int16]) throws {
-        var data = Data(count: samples.count * 2)
-        data.withUnsafeMutableBytes { ptr in
-            let dest = ptr.bindMemory(to: Int16.self)
-            for (i, s) in samples.enumerated() {
-                dest[i] = s.littleEndian
-            }
-        }
-        try fileHandle.write(contentsOf: data)
-        dataBytes += Int64(data.count)
+        guard !samples.isEmpty else { return }
+        try write(bytes: samples.map(\.littleEndian).withUnsafeBufferPointer { Data(buffer: $0) })
     }
 
     public func write(bytes: Data) throws {
@@ -204,8 +211,8 @@ public final class WavWriter {
     }
 
     public func close() throws {
+        defer { try? fileHandle.close() }
         try flushHeader()
-        try fileHandle.close()
     }
 
     deinit {
@@ -244,7 +251,7 @@ public final class PcmReader {
         let offset = localFrame * frameBytes + ch * 2
         if offset + 2 <= buffer.count {
             let sampleVal = buffer.withUnsafeBytes { ptr in
-                ptr.load(fromByteOffset: offset, as: Int16.self).littleEndian
+                ptr.loadUnaligned(fromByteOffset: offset, as: Int16.self).littleEndian
             }
             return Float(sampleVal) / 32768.0
         }

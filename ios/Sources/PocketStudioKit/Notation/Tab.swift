@@ -209,6 +209,27 @@ public struct TabDoc: Codable, Equatable, Sendable {
     }
 }
 
+public enum TabCodec {
+    public static func encode(_ doc: TabDoc) -> String {
+        guard let data = try? JSONEncoder().encode(doc) else { return "" }
+        return String(decoding: data, as: UTF8.self)
+    }
+
+    /// Nil for empty or damaged text. Bars are repaired so that every one has exactly 6 x steps cells.
+    public static func decode(_ text: String) -> TabDoc? {
+        guard let raw = try? JSONDecoder().decode(TabDoc.self, from: Data(text.utf8)), !raw.sections.isEmpty else { return nil }
+        return TabDoc(sections: raw.sections.map { section in
+            let bars = section.bars.isEmpty ? [TabBar()] : section.bars
+            return TabSection(name: section.name, bars: bars.map { bar in
+                let steps = max(1, min(32, bar.steps))
+                return TabBar(steps: steps, cells: (0..<(TabBar.strings * steps)).map { i in
+                    i < bar.cells.count && TabDoc.isValidCell(bar.cells[i]) ? bar.cells[i] : ""
+                })
+            })
+        })
+    }
+}
+
 public enum TabInput {
     public static let techniques = "hp/\\b~"
 

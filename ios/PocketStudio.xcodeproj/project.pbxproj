@@ -56,7 +56,46 @@
 		A1000034 /* LiveSynth.swift in Sources */ = {isa = PBXBuildFile; fileRef = B1000034 /* LiveSynth.swift */; };
 		A1000035 /* TakePlayer.swift in Sources */ = {isa = PBXBuildFile; fileRef = B1000035 /* TakePlayer.swift */; };
 		A1000036 /* AppSettings.swift in Sources */ = {isa = PBXBuildFile; fileRef = B1000036 /* AppSettings.swift */; };
+		A1000037 /* Mixing.swift in Sources */ = {isa = PBXBuildFile; fileRef = B1000037 /* Mixing.swift */; };
+		A1000038 /* BackupView.swift in Sources */ = {isa = PBXBuildFile; fileRef = B1000038 /* BackupView.swift */; };
+		A1000039 /* KeyboardView.swift in Sources */ = {isa = PBXBuildFile; fileRef = B1000039 /* KeyboardView.swift */; };
+		A100003A /* LyricsTabView.swift in Sources */ = {isa = PBXBuildFile; fileRef = B100003A /* LyricsTabView.swift */; };
+		A100003B /* MusicTabView.swift in Sources */ = {isa = PBXBuildFile; fileRef = B100003B /* MusicTabView.swift */; };
+		A100003C /* ScalesCard.swift in Sources */ = {isa = PBXBuildFile; fileRef = B100003C /* ScalesCard.swift */; };
+		A100003D /* ScoreDrawing.swift in Sources */ = {isa = PBXBuildFile; fileRef = B100003D /* ScoreDrawing.swift */; };
+		A100003E /* ScoreEditorView.swift in Sources */ = {isa = PBXBuildFile; fileRef = B100003E /* ScoreEditorView.swift */; };
+		A100003F /* SongBuilderView.swift in Sources */ = {isa = PBXBuildFile; fileRef = B100003F /* SongBuilderView.swift */; };
+		A1000040 /* TakesTabView.swift in Sources */ = {isa = PBXBuildFile; fileRef = B1000040 /* TakesTabView.swift */; };
+		A2000001 /* DecodedAudio.swift in Sources */ = {isa = PBXBuildFile; fileRef = B2000001 /* DecodedAudio.swift */; };
+		A2000002 /* LinearResampler.swift in Sources */ = {isa = PBXBuildFile; fileRef = B2000002 /* LinearResampler.swift */; };
+		A2000003 /* Metronome.swift in Sources */ = {isa = PBXBuildFile; fileRef = B2000003 /* Metronome.swift */; };
+		A2000004 /* NotationPlayer.swift in Sources */ = {isa = PBXBuildFile; fileRef = B2000004 /* NotationPlayer.swift */; };
+		A2000005 /* StudioAudioSession.swift in Sources */ = {isa = PBXBuildFile; fileRef = B2000005 /* StudioAudioSession.swift */; };
+		A2000006 /* BackupDestination.swift in Sources */ = {isa = PBXBuildFile; fileRef = B2000006 /* BackupDestination.swift */; };
+		A2000007 /* BackupNames.swift in Sources */ = {isa = PBXBuildFile; fileRef = B2000007 /* BackupNames.swift */; };
+		A2000008 /* BackupService.swift in Sources */ = {isa = PBXBuildFile; fileRef = B2000008 /* BackupService.swift */; };
+		A2000009 /* PinnedTls.swift in Sources */ = {isa = PBXBuildFile; fileRef = B2000009 /* PinnedTls.swift */; };
+		A200000A /* SecretStore.swift in Sources */ = {isa = PBXBuildFile; fileRef = B200000A /* SecretStore.swift */; };
+		A200000B /* WebDavDestination.swift in Sources */ = {isa = PBXBuildFile; fileRef = B200000B /* WebDavDestination.swift */; };
+		A200000C /* NotationPlayback.swift in Sources */ = {isa = PBXBuildFile; fileRef = B200000C /* NotationPlayback.swift */; };
+		A200000D /* DataFile.swift in Sources */ = {isa = PBXBuildFile; fileRef = B200000D /* DataFile.swift */; };
+		A200000E /* Lenient.swift in Sources */ = {isa = PBXBuildFile; fileRef = B200000E /* Lenient.swift */; };
+		A200000F /* PianoLayout.swift in Sources */ = {isa = PBXBuildFile; fileRef = B200000F /* PianoLayout.swift */; };
+		A2000010 /* ChordEar.swift in Sources */ = {isa = PBXBuildFile; fileRef = B2000010 /* ChordEar.swift */; };
+		A2000011 /* PitchFollower.swift in Sources */ = {isa = PBXBuildFile; fileRef = B2000011 /* PitchFollower.swift */; };
+		A4000001 /* Assets.xcassets in Resources */ = {isa = PBXBuildFile; fileRef = B4000001 /* Assets.xcassets */; };
+		A5000001 /* ScreensTest.swift in Sources */ = {isa = PBXBuildFile; fileRef = B5000001 /* ScreensTest.swift */; };
 /* End PBXBuildFile section */
+
+/* Begin PBXContainerItemProxy section */
+		K2000001 /* PBXContainerItemProxy */ = {
+			isa = PBXContainerItemProxy;
+			containerPortal = I1000001 /* Project object */;
+			proxyType = 1;
+			remoteGlobalIDString = F1000001;
+			remoteInfo = PocketStudio;
+		};
+/* End PBXContainerItemProxy section */
 
 /* Begin PBXFileReference section */
 		C1000001 /* PocketStudio.app */ = {isa = PBXFileReference; explicitFileType = wrapper.application; includeInIndex = 0; path = PocketStudio.app; sourceTree = BUILT_PRODUCTS_DIR; };
@@ -109,10 +148,47 @@
 		B1000034 /* LiveSynth.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = Audio/LiveSynth.swift; sourceTree = "<group>"; };
 		B1000035 /* TakePlayer.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = Audio/TakePlayer.swift; sourceTree = "<group>"; };
 		B1000036 /* AppSettings.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = Models/AppSettings.swift; sourceTree = "<group>"; };
+		B1000037 /* Mixing.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = "Mixing.swift"; sourceTree = "<group>"; };
+		B1000038 /* BackupView.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = "Views/BackupView.swift"; sourceTree = "<group>"; };
+		B1000039 /* KeyboardView.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = "Views/KeyboardView.swift"; sourceTree = "<group>"; };
+		B100003A /* LyricsTabView.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = "Views/LyricsTabView.swift"; sourceTree = "<group>"; };
+		B100003B /* MusicTabView.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = "Views/MusicTabView.swift"; sourceTree = "<group>"; };
+		B100003C /* ScalesCard.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = "Views/ScalesCard.swift"; sourceTree = "<group>"; };
+		B100003D /* ScoreDrawing.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = "Views/ScoreDrawing.swift"; sourceTree = "<group>"; };
+		B100003E /* ScoreEditorView.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = "Views/ScoreEditorView.swift"; sourceTree = "<group>"; };
+		B100003F /* SongBuilderView.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = "Views/SongBuilderView.swift"; sourceTree = "<group>"; };
+		B1000040 /* TakesTabView.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = "Views/TakesTabView.swift"; sourceTree = "<group>"; };
+		B2000001 /* DecodedAudio.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = "Audio/DecodedAudio.swift"; sourceTree = "<group>"; };
+		B2000002 /* LinearResampler.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = "Audio/LinearResampler.swift"; sourceTree = "<group>"; };
+		B2000003 /* Metronome.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = "Audio/Metronome.swift"; sourceTree = "<group>"; };
+		B2000004 /* NotationPlayer.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = "Audio/NotationPlayer.swift"; sourceTree = "<group>"; };
+		B2000005 /* StudioAudioSession.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = "Audio/StudioAudioSession.swift"; sourceTree = "<group>"; };
+		B2000006 /* BackupDestination.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = "Backup/BackupDestination.swift"; sourceTree = "<group>"; };
+		B2000007 /* BackupNames.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = "Backup/BackupNames.swift"; sourceTree = "<group>"; };
+		B2000008 /* BackupService.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = "Backup/BackupService.swift"; sourceTree = "<group>"; };
+		B2000009 /* PinnedTls.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = "Backup/PinnedTls.swift"; sourceTree = "<group>"; };
+		B200000A /* SecretStore.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = "Backup/SecretStore.swift"; sourceTree = "<group>"; };
+		B200000B /* WebDavDestination.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = "Backup/WebDavDestination.swift"; sourceTree = "<group>"; };
+		B200000C /* NotationPlayback.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = "Notation/NotationPlayback.swift"; sourceTree = "<group>"; };
+		B200000D /* DataFile.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = "Storage/DataFile.swift"; sourceTree = "<group>"; };
+		B200000E /* Lenient.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = "Storage/Lenient.swift"; sourceTree = "<group>"; };
+		B200000F /* PianoLayout.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = "Theory/PianoLayout.swift"; sourceTree = "<group>"; };
+		B2000010 /* ChordEar.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = "Tuner/ChordEar.swift"; sourceTree = "<group>"; };
+		B2000011 /* PitchFollower.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = "Tuner/PitchFollower.swift"; sourceTree = "<group>"; };
+		B4000001 /* Assets.xcassets */ = {isa = PBXFileReference; lastKnownFileType = folder.assetcatalog; path = "Assets.xcassets"; sourceTree = "<group>"; };
+		C2000001 /* PocketStudioUITests.xctest */ = {isa = PBXFileReference; explicitFileType = wrapper.cfbundle; includeInIndex = 0; path = PocketStudioUITests.xctest; sourceTree = BUILT_PRODUCTS_DIR; };
+		B5000001 /* ScreensTest.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = "ScreensTest.swift"; sourceTree = "<group>"; };
 /* End PBXFileReference section */
 
 /* Begin PBXFrameworksBuildPhase section */
 		D1000001 /* Frameworks */ = {
+			isa = PBXFrameworksBuildPhase;
+			buildActionMask = 2147483647;
+			files = (
+			);
+			runOnlyForDeploymentPostprocessing = 0;
+		};
+		D2000001 /* Frameworks */ = {
 			isa = PBXFrameworksBuildPhase;
 			buildActionMask = 2147483647;
 			files = (
@@ -126,6 +202,7 @@
 			isa = PBXGroup;
 			children = (
 				E1000002 /* Sources */,
+				E2000001 /* PocketStudioUITests */,
 				E1000003 /* Products */,
 			);
 			sourceTree = "<group>";
@@ -144,6 +221,7 @@
 			isa = PBXGroup;
 			children = (
 				C1000001 /* PocketStudio.app */,
+				C2000001 /* PocketStudioUITests.xctest */,
 			);
 			name = Products;
 			sourceTree = "<group>";
@@ -151,6 +229,17 @@
 		E1000004 /* PocketStudioApp */ = {
 			isa = PBXGroup;
 			children = (
+				B4000001 /* Assets.xcassets */,
+				B1000040 /* TakesTabView.swift */,
+				B100003F /* SongBuilderView.swift */,
+				B100003E /* ScoreEditorView.swift */,
+				B100003D /* ScoreDrawing.swift */,
+				B100003C /* ScalesCard.swift */,
+				B100003B /* MusicTabView.swift */,
+				B100003A /* LyricsTabView.swift */,
+				B1000039 /* KeyboardView.swift */,
+				B1000038 /* BackupView.swift */,
+				B1000037 /* Mixing.swift */,
 				B1000001 /* PocketStudioApp.swift */,
 				B1000002 /* AppState.swift */,
 				B1000003 /* MainTabView.swift */,
@@ -177,6 +266,23 @@
 		E1000005 /* PocketStudioKit */ = {
 			isa = PBXGroup;
 			children = (
+				B2000011 /* PitchFollower.swift */,
+				B2000010 /* ChordEar.swift */,
+				B200000F /* PianoLayout.swift */,
+				B200000E /* Lenient.swift */,
+				B200000D /* DataFile.swift */,
+				B200000C /* NotationPlayback.swift */,
+				B200000B /* WebDavDestination.swift */,
+				B200000A /* SecretStore.swift */,
+				B2000009 /* PinnedTls.swift */,
+				B2000008 /* BackupService.swift */,
+				B2000007 /* BackupNames.swift */,
+				B2000006 /* BackupDestination.swift */,
+				B2000005 /* StudioAudioSession.swift */,
+				B2000004 /* NotationPlayer.swift */,
+				B2000003 /* Metronome.swift */,
+				B2000002 /* LinearResampler.swift */,
+				B2000001 /* DecodedAudio.swift */,
 				B1000010 /* Entities.swift */,
 				B1000011 /* Manifest.swift */,
 				B1000012 /* SongLogic.swift */,
@@ -213,6 +319,15 @@
 			path = PocketStudioKit;
 			sourceTree = "<group>";
 		};
+		E2000001 /* PocketStudioUITests */ = {
+			isa = PBXGroup;
+			children = (
+				B5000001 /* ScreensTest.swift */,
+			);
+			name = PocketStudioUITests;
+			path = Tests/PocketStudioUITests;
+			sourceTree = "<group>";
+		};
 /* End PBXGroup section */
 
 /* Begin PBXNativeTarget section */
@@ -222,6 +337,7 @@
 			buildPhases = (
 				H1000001 /* Sources */,
 				D1000001 /* Frameworks */,
+				R1000001 /* Resources */,
 			);
 			buildRules = (
 			);
@@ -231,6 +347,23 @@
 			productName = PocketStudio;
 			productReference = C1000001 /* PocketStudio.app */;
 			productType = "com.apple.product-type.application";
+		};
+		F2000001 /* PocketStudioUITests */ = {
+			isa = PBXNativeTarget;
+			buildConfigurationList = G2000001 /* Build configuration list for PBXNativeTarget "PocketStudioUITests" */;
+			buildPhases = (
+				H2000001 /* Sources */,
+				D2000001 /* Frameworks */,
+			);
+			buildRules = (
+			);
+			dependencies = (
+				L2000001 /* PBXTargetDependency */,
+			);
+			name = PocketStudioUITests;
+			productName = PocketStudioUITests;
+			productReference = C2000001 /* PocketStudioUITests.xctest */;
+			productType = "com.apple.product-type.bundle.ui-testing";
 		};
 /* End PBXNativeTarget section */
 
@@ -244,6 +377,10 @@
 				TargetAttributes = {
 					F1000001 = {
 						CreatedOnToolsVersion = 15.0;
+					};
+					F2000001 = {
+						CreatedOnToolsVersion = 15.0;
+						TestTargetID = F1000001;
 					};
 				};
 			};
@@ -261,15 +398,54 @@
 			projectRoot = "";
 			targets = (
 				F1000001 /* PocketStudio */,
+				F2000001 /* PocketStudioUITests */,
 			);
 		};
 /* End PBXProject section */
+
+/* Begin PBXResourcesBuildPhase section */
+		R1000001 /* Resources */ = {
+			isa = PBXResourcesBuildPhase;
+			buildActionMask = 2147483647;
+			files = (
+				A4000001 /* Assets.xcassets in Resources */,
+			);
+			runOnlyForDeploymentPostprocessing = 0;
+		};
+/* End PBXResourcesBuildPhase section */
 
 /* Begin PBXSourcesBuildPhase section */
 		H1000001 /* Sources */ = {
 			isa = PBXSourcesBuildPhase;
 			buildActionMask = 2147483647;
 			files = (
+				A2000011 /* PitchFollower.swift in Sources */,
+				A2000010 /* ChordEar.swift in Sources */,
+				A200000F /* PianoLayout.swift in Sources */,
+				A200000E /* Lenient.swift in Sources */,
+				A200000D /* DataFile.swift in Sources */,
+				A200000C /* NotationPlayback.swift in Sources */,
+				A200000B /* WebDavDestination.swift in Sources */,
+				A200000A /* SecretStore.swift in Sources */,
+				A2000009 /* PinnedTls.swift in Sources */,
+				A2000008 /* BackupService.swift in Sources */,
+				A2000007 /* BackupNames.swift in Sources */,
+				A2000006 /* BackupDestination.swift in Sources */,
+				A2000005 /* StudioAudioSession.swift in Sources */,
+				A2000004 /* NotationPlayer.swift in Sources */,
+				A2000003 /* Metronome.swift in Sources */,
+				A2000002 /* LinearResampler.swift in Sources */,
+				A2000001 /* DecodedAudio.swift in Sources */,
+				A1000040 /* TakesTabView.swift in Sources */,
+				A100003F /* SongBuilderView.swift in Sources */,
+				A100003E /* ScoreEditorView.swift in Sources */,
+				A100003D /* ScoreDrawing.swift in Sources */,
+				A100003C /* ScalesCard.swift in Sources */,
+				A100003B /* MusicTabView.swift in Sources */,
+				A100003A /* LyricsTabView.swift in Sources */,
+				A1000039 /* KeyboardView.swift in Sources */,
+				A1000038 /* BackupView.swift in Sources */,
+				A1000037 /* Mixing.swift in Sources */,
 				A1000001 /* PocketStudioApp.swift in Sources */,
 				A1000002 /* AppState.swift in Sources */,
 				A1000003 /* MainTabView.swift in Sources */,
@@ -322,7 +498,23 @@
 			);
 			runOnlyForDeploymentPostprocessing = 0;
 		};
+		H2000001 /* Sources */ = {
+			isa = PBXSourcesBuildPhase;
+			buildActionMask = 2147483647;
+			files = (
+				A5000001 /* ScreensTest.swift in Sources */,
+			);
+			runOnlyForDeploymentPostprocessing = 0;
+		};
 /* End PBXSourcesBuildPhase section */
+
+/* Begin PBXTargetDependency section */
+		L2000001 /* PBXTargetDependency */ = {
+			isa = PBXTargetDependency;
+			target = F1000001 /* PocketStudio */;
+			targetProxy = K2000001 /* PBXContainerItemProxy */;
+		};
+/* End PBXTargetDependency section */
 
 /* Begin XCBuildConfiguration section */
 		J1000001 /* Debug */ = {
@@ -383,6 +575,7 @@
 				CODE_SIGN_STYLE = Automatic;
 				CURRENT_PROJECT_VERSION = 1;
 				GENERATE_INFOPLIST_FILE = YES;
+				INFOPLIST_FILE = Sources/PocketStudioApp/Info.plist;
 				INFOPLIST_KEY_CFBundleDisplayName = PocketStudio;
 				INFOPLIST_KEY_NSMicrophoneUsageDescription = "PocketStudio needs microphone access to record audio and tune your instruments.";
 				INFOPLIST_KEY_NSLocalNetworkUsageDescription = "PocketStudio uses your local Wi-Fi network to stream low-latency MIDI to Woodshed and Network MIDI computers.";
@@ -409,6 +602,7 @@
 				CODE_SIGN_STYLE = Automatic;
 				CURRENT_PROJECT_VERSION = 1;
 				GENERATE_INFOPLIST_FILE = YES;
+				INFOPLIST_FILE = Sources/PocketStudioApp/Info.plist;
 				INFOPLIST_KEY_CFBundleDisplayName = PocketStudio;
 				INFOPLIST_KEY_NSMicrophoneUsageDescription = "PocketStudio needs microphone access to record audio and tune your instruments.";
 				INFOPLIST_KEY_NSLocalNetworkUsageDescription = "PocketStudio uses your local Wi-Fi network to stream low-latency MIDI to Woodshed and Network MIDI computers.";
@@ -425,6 +619,34 @@
 				PRODUCT_NAME = "$(TARGET_NAME)";
 				SWIFT_EMIT_LOC_STRINGS = YES;
 				TARGETED_DEVICE_FAMILY = "1,2";
+			};
+			name = Release;
+		};
+		J2000001 /* Debug */ = {
+			isa = XCBuildConfiguration;
+			buildSettings = {
+				CODE_SIGN_STYLE = Automatic;
+				CURRENT_PROJECT_VERSION = 1;
+				GENERATE_INFOPLIST_FILE = YES;
+				MARKETING_VERSION = 1.0;
+				PRODUCT_BUNDLE_IDENTIFIER = com.ryangustafson.PocketStudioUITests;
+				PRODUCT_NAME = "$(TARGET_NAME)";
+				TARGETED_DEVICE_FAMILY = "1,2";
+				TEST_TARGET_NAME = PocketStudio;
+			};
+			name = Debug;
+		};
+		J2000002 /* Release */ = {
+			isa = XCBuildConfiguration;
+			buildSettings = {
+				CODE_SIGN_STYLE = Automatic;
+				CURRENT_PROJECT_VERSION = 1;
+				GENERATE_INFOPLIST_FILE = YES;
+				MARKETING_VERSION = 1.0;
+				PRODUCT_BUNDLE_IDENTIFIER = com.ryangustafson.PocketStudioUITests;
+				PRODUCT_NAME = "$(TARGET_NAME)";
+				TARGETED_DEVICE_FAMILY = "1,2";
+				TEST_TARGET_NAME = PocketStudio;
 			};
 			name = Release;
 		};
@@ -445,6 +667,15 @@
 			buildConfigurations = (
 				J1000001 /* Debug */,
 				J1000002 /* Release */,
+			);
+			defaultConfigurationIsVisible = 0;
+			defaultConfigurationName = Release;
+		};
+		G2000001 /* Build configuration list for PBXNativeTarget "PocketStudioUITests" */ = {
+			isa = XCConfigurationList;
+			buildConfigurations = (
+				J2000001 /* Debug */,
+				J2000002 /* Release */,
 			);
 			defaultConfigurationIsVisible = 0;
 			defaultConfigurationName = Release;

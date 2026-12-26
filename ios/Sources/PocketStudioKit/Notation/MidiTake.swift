@@ -12,6 +12,15 @@ public struct MidiNote: Codable, Equatable, Sendable {
         self.midi = midi
         self.vel = vel
     }
+
+    /// The Android app leaves out the usual loudness.
+    public init(from decoder: Decoder) throws {
+        let c = try decoder.container(keyedBy: CodingKeys.self)
+        start = try c.decode(Int.self, forKey: .start)
+        dur = try c.decode(Int.self, forKey: .dur)
+        midi = try c.decode(Int.self, forKey: .midi)
+        vel = try c.decodeIfPresent(Int.self, forKey: .vel) ?? 100
+    }
 }
 
 public struct KeyMark: Sendable {

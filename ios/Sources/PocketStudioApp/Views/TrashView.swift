@@ -7,6 +7,8 @@ public struct TrashView: View {
     @EnvironmentObject var state: AppState
     @Environment(\.studioPalette) private var palette
 
+    @State private var deleting: Idea? = nil
+
     public init() {}
 
     private var trashedIdeas: [Idea] {
@@ -63,10 +65,16 @@ public struct TrashView: View {
                                 .buttonStyle(.bordered)
 
                                 Button(role: .destructive) {
-                                    state.repository.deleteIdea(id: idea.id, permanently: true)
+                                    deleting = idea
                                 } label: {
-                                    Label("Delete forever", systemImage: "trash.fill")
-                                        .font(.caption.weight(.semibold))
+                                    Label {
+                                        Text("Delete forever")
+                                    } icon: {
+                                        // In a list an icon gets the color of the app, which can't be seen on red.
+                                        Image(systemName: "trash.fill").foregroundColor(palette.onError)
+                                    }
+                                    .font(.caption.weight(.semibold))
+                                    .foregroundColor(palette.onError)
                                 }
                                 .buttonStyle(.borderedProminent)
                                 .tint(palette.error)
@@ -80,6 +88,18 @@ public struct TrashView: View {
             }
         }
         .background(palette.background.ignoresSafeArea())
+        .confirmationDialog(
+            deleting.map { "Delete “\($0.title)” forever?" } ?? "",
+            isPresented: Binding(get: { deleting != nil }, set: { if !$0 { deleting = nil } }),
+            titleVisibility: .visible,
+            presenting: deleting
+        ) { idea in
+            Button("Delete forever", role: .destructive) { state.repository.deleteIdea(id: idea.id, permanently: true) }
+            Button("Cancel", role: .cancel) {}
+        } message: { idea in
+            let takes = state.repository.takes.filter { $0.ideaId == idea.id }.count
+            Text("Its text\(takes == 0 ? "" : " and \(takes) recording\(takes == 1 ? "" : "s")") can't be brought back.")
+        }
         .navigationTitle("Trash")
         .navigationBarTitleDisplayMode(.inline)
     }

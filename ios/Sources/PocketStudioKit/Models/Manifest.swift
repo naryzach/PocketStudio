@@ -5,17 +5,31 @@ public struct LibraryManifest: Codable, Equatable, Sendable {
     public var exportedAt: Int64
     public var ideas: [IdeaDto]
     public var customChords: [CustomChordDto]
+    /// The user's own tunings. Only the iPhone app knows them, and the Android app passes over them.
+    public var customTunings: [CustomTuning]
 
     public init(
         format: Int = 1,
         exportedAt: Int64 = Int64(Date().timeIntervalSince1970 * 1000),
         ideas: [IdeaDto] = [],
-        customChords: [CustomChordDto] = []
+        customChords: [CustomChordDto] = [],
+        customTunings: [CustomTuning] = []
     ) {
         self.format = format
         self.exportedAt = exportedAt
         self.ideas = ideas
         self.customChords = customChords
+        self.customTunings = customTunings
+    }
+
+    /// One entry that can't be read must not cost all the others. A file without a list of ideas is no library, though.
+    public init(from decoder: Decoder) throws {
+        let c = try decoder.container(keyedBy: CodingKeys.self)
+        format = c.value(.format, or: 1)
+        exportedAt = c.value(.exportedAt, or: 0)
+        ideas = try c.decode(Lossy<IdeaDto>.self, forKey: .ideas).elements
+        customChords = c.list(.customChords)
+        customTunings = c.list(.customTunings)
     }
 }
 
@@ -93,28 +107,28 @@ public struct IdeaDto: Codable, Equatable, Sendable {
 
     public init(from decoder: Decoder) throws {
         let c = try decoder.container(keyedBy: CodingKeys.self)
-        self.id = try c.decode(String.self, forKey: .id)
-        self.title = try c.decode(String.self, forKey: .title)
-        self.lyrics = try c.decodeIfPresent(String.self, forKey: .lyrics) ?? ""
-        self.notes = try c.decodeIfPresent(String.self, forKey: .notes) ?? ""
-        self.bpm = try c.decodeIfPresent(Int.self, forKey: .bpm) ?? 0
-        self.musicalKey = try c.decodeIfPresent(String.self, forKey: .musicalKey) ?? ""
-        self.favorite = try c.decodeIfPresent(Bool.self, forKey: .favorite) ?? false
-        self.createdAt = try c.decode(Int64.self, forKey: .createdAt)
-        self.updatedAt = try c.decode(Int64.self, forKey: .updatedAt)
-        self.deletedAt = try c.decodeIfPresent(Int64.self, forKey: .deletedAt)
-        self.tags = try c.decodeIfPresent([String].self, forKey: .tags) ?? []
-        self.takes = try c.decodeIfPresent([TakeDto].self, forKey: .takes) ?? []
-        self.capo = try c.decodeIfPresent(Int.self, forKey: .capo) ?? 0
-        self.tab = try c.decodeIfPresent(String.self, forKey: .tab) ?? ""
-        self.reverb = try c.decodeIfPresent(Int.self, forKey: .reverb) ?? 0
-        self.chordSet = try c.decodeIfPresent(String.self, forKey: .chordSet) ?? ""
-        self.score = try c.decodeIfPresent(String.self, forKey: .score) ?? ""
-        self.mixMaster = try c.decodeIfPresent(Int.self, forKey: .mixMaster) ?? 100
-        self.mixBass = try c.decodeIfPresent(Int.self, forKey: .mixBass) ?? 0
-        self.mixTreble = try c.decodeIfPresent(Int.self, forKey: .mixTreble) ?? 0
-        self.songTracks = try c.decodeIfPresent([SongTrackDto].self, forKey: .songTracks) ?? []
-        self.songClips = try c.decodeIfPresent([SongClipDto].self, forKey: .songClips) ?? []
+        id = try c.decode(String.self, forKey: .id)
+        title = c.value(.title, or: "")
+        lyrics = c.value(.lyrics, or: "")
+        notes = c.value(.notes, or: "")
+        bpm = c.value(.bpm, or: 0)
+        musicalKey = c.value(.musicalKey, or: "")
+        favorite = c.value(.favorite, or: false)
+        createdAt = c.value(.createdAt, or: 0)
+        updatedAt = c.value(.updatedAt, or: 0)
+        deletedAt = c.optional(.deletedAt)
+        tags = c.list(.tags)
+        takes = c.list(.takes)
+        capo = c.value(.capo, or: 0)
+        tab = c.value(.tab, or: "")
+        reverb = c.value(.reverb, or: 0)
+        chordSet = c.value(.chordSet, or: "")
+        score = c.value(.score, or: "")
+        mixMaster = c.value(.mixMaster, or: 100)
+        mixBass = c.value(.mixBass, or: 0)
+        mixTreble = c.value(.mixTreble, or: 0)
+        songTracks = c.list(.songTracks)
+        songClips = c.list(.songClips)
     }
 }
 
@@ -133,6 +147,16 @@ public struct SongTrackDto: Codable, Equatable, Sendable {
         self.volume = volume
         self.muted = muted
         self.sortOrder = sortOrder
+    }
+
+    public init(from decoder: Decoder) throws {
+        let c = try decoder.container(keyedBy: CodingKeys.self)
+        id = try c.decode(String.self, forKey: .id)
+        name = c.value(.name, or: "Track")
+        colorIndex = c.value(.colorIndex, or: 0)
+        volume = c.value(.volume, or: 1)
+        muted = c.value(.muted, or: false)
+        sortOrder = c.value(.sortOrder, or: 0)
     }
 }
 
@@ -154,6 +178,17 @@ public struct SongClipDto: Codable, Equatable, Sendable {
         self.srcEndMs = srcEndMs
         self.volume = volume
     }
+
+    public init(from decoder: Decoder) throws {
+        let c = try decoder.container(keyedBy: CodingKeys.self)
+        id = try c.decode(String.self, forKey: .id)
+        trackId = try c.decode(String.self, forKey: .trackId)
+        takeId = try c.decode(String.self, forKey: .takeId)
+        startMs = c.value(.startMs, or: 0)
+        srcStartMs = c.value(.srcStartMs, or: 0)
+        srcEndMs = c.value(.srcEndMs, or: 0)
+        volume = c.value(.volume, or: 1)
+    }
 }
 
 public struct CustomChordDto: Codable, Equatable, Sendable {
@@ -169,6 +204,15 @@ public struct CustomChordDto: Codable, Equatable, Sendable {
         self.frets = frets
         self.baseFret = baseFret
         self.createdAt = createdAt
+    }
+
+    public init(from decoder: Decoder) throws {
+        let c = try decoder.container(keyedBy: CodingKeys.self)
+        id = try c.decode(String.self, forKey: .id)
+        name = c.value(.name, or: "")
+        frets = try c.decode(String.self, forKey: .frets)
+        baseFret = c.value(.baseFret, or: 1)
+        createdAt = c.value(.createdAt, or: 0)
     }
 }
 
@@ -240,6 +284,31 @@ public struct TakeDto: Codable, Equatable, Sendable {
         self.notes = notes
         self.noteSound = noteSound
     }
+
+    public init(from decoder: Decoder) throws {
+        let c = try decoder.container(keyedBy: CodingKeys.self)
+        id = try c.decode(String.self, forKey: .id)
+        fileName = try c.decode(String.self, forKey: .fileName)
+        label = c.value(.label, or: "")
+        note = c.value(.note, or: "")
+        durationMs = c.value(.durationMs, or: 0)
+        sizeBytes = c.value(.sizeBytes, or: 0)
+        sampleRate = c.value(.sampleRate, or: 48000)
+        channels = c.value(.channels, or: 1)
+        peaks = c.value(.peaks, or: "")
+        clipped = c.value(.clipped, or: false)
+        createdAt = c.value(.createdAt, or: 0)
+        markers = c.list(.markers)
+        volume = c.value(.volume, or: 1)
+        pan = c.value(.pan, or: 0)
+        inMix = c.value(.inMix, or: false)
+        offsetMs = c.value(.offsetMs, or: 0)
+        bass = c.value(.bass, or: 0)
+        treble = c.value(.treble, or: 0)
+        reverb = c.value(.reverb, or: 0)
+        notes = c.value(.notes, or: "")
+        noteSound = c.value(.noteSound, or: "")
+    }
 }
 
 public struct MarkerDto: Codable, Equatable, Sendable {
@@ -283,7 +352,8 @@ public enum ManifestCodec {
         now: Int64,
         customChords: [CustomChord] = [],
         songTracks: [SongTrack] = [],
-        songClips: [SongClip] = []
+        songClips: [SongClip] = [],
+        customTunings: [CustomTuning] = []
     ) -> LibraryManifest {
         let markersByTake = Dictionary(grouping: markers, by: { $0.takeId })
         let tracksByIdea = Dictionary(grouping: songTracks, by: { $0.ideaId })
@@ -359,7 +429,8 @@ public enum ManifestCodec {
             format: 1,
             exportedAt: now,
             ideas: ideasDto,
-            customChords: chordDtos
+            customChords: chordDtos,
+            customTunings: customTunings
         )
     }
 }

@@ -6,6 +6,13 @@ public final class SoundPreview: NSObject, AVAudioPlayerDelegate, @unchecked Sen
     public static let shared = SoundPreview()
     private var players: [AVAudioPlayer] = []
     private var loopPlayer: AVAudioPlayer?
+    /// The chord or tune that plays now. The next one takes its place.
+    private var tune: AVAudioPlayer?
+    private var isMakingTune = false
+    /// Goes up with every tune, so that whoever started one can tell when another took its place.
+    public private(set) var tuneNumber = 0
+    /// Keys that were made before, so that playing them again takes no time.
+    private var madeKeys: [String: [Int16]] = [:]
     public private(set) var loopingId: String? = nil
 
     public override init() {
@@ -17,8 +24,12 @@ public final class SoundPreview: NSObject, AVAudioPlayerDelegate, @unchecked Sen
             playDrum(midi, velocity: velocity)
             return
         }
+        let key = "\(sound.rawValue) \(midi) \(velocity)"
+        if let made = madeKeys[key] { return playPcm(made, sampleRate: Synth.rate) }
         let event = NoteEvent(at: 0.0, len: 0.9, midi: midi, vel: velocity, timbre: .piano)
         let pcm = Synth.render(events: [event], rate: Synth.rate, tailSec: 0.7, sound: sound, liveGain: MidiRender.liveGain)
+        if madeKeys.count >= 48 { madeKeys.removeAll() }
+        madeKeys[key] = pcm
         playPcm(pcm, sampleRate: Synth.rate)
     }
 
@@ -60,20 +71,52 @@ public final class SoundPreview: NSObject, AVAudioPlayerDelegate, @unchecked Sen
                 timbre: .piano
             )
         }
-        let pcm = Synth.render(events: events, rate: Synth.rate, tailSec: 0.9, sound: sound)
-        playPcm(pcm, sampleRate: Synth.rate)
+        playEvents(events, sound: sound, tailSec: 0.9)
     }
 
-    public func playEvents(_ events: [NoteEvent], sound: KeySound = .grand, tailSec: Double = 1.0) {
-        guard !events.isEmpty else { return }
-        let pcm = Synth.render(events: events, rate: Synth.rate, tailSec: tailSec, sound: sound)
-        playPcm(pcm, sampleRate: Synth.rate)
+    public enum TuneState: Equatable, Sendable {
+        case making
+        /// The seconds since the start.
+        case playing(Double)
+        case done
+    }
+
+    public var tuneState: TuneState {
+        if isMakingTune { return .making }
+        guard let tune, tune.isPlaying else { return .done }
+        return .playing(tune.currentTime)
+    }
+
+    /// Returns the number of the tune.
+    @discardableResult
+    public func playEvents(_ events: [NoteEvent], sound: KeySound = .grand, tailSec: Double = 1.0) -> Int {
+        stopTune()
+        guard !events.isEmpty else { return tuneNumber }
+        let number = tuneNumber
+        isMakingTune = true
+        // A long tune takes a moment to make.
+        Task.detached(priority: .userInitiated) {
+            let pcm = Synth.render(events: events, rate: Synth.rate, tailSec: tailSec, sound: sound)
+            await MainActor.run {
+                guard number == self.tuneNumber else { return }
+                self.isMakingTune = false
+                self.tune = self.play(pcm, sampleRate: Synth.rate)
+            }
+        }
+        return number
+    }
+
+    public func stopTune() {
+        tuneNumber += 1
+        isMakingTune = false
+        tune?.stop()
+        tune = nil
     }
 
     public func startLoop(pcm: [Int16], sampleRate: Int = Synth.rate, id: String) {
         stopLoop()
         guard !pcm.isEmpty else { return }
-        configurePlaybackSession()
+        StudioAudioSession.prepareToPlay()
         let wavData = wavDataFromPcm(pcm, sampleRate: sampleRate)
         if let player = try? AVAudioPlayer(data: wavData) {
             player.numberOfLoops = -1
@@ -92,21 +135,24 @@ public final class SoundPreview: NSObject, AVAudioPlayerDelegate, @unchecked Sen
 
     public func stopAll() {
         stopLoop()
+        stopTune()
         for p in players { p.stop() }
         players.removeAll()
     }
 
     public func playPcm(_ pcm: [Int16], sampleRate: Int = Synth.rate) {
-        guard !pcm.isEmpty else { return }
-        configurePlaybackSession()
-        let wavData = wavDataFromPcm(pcm, sampleRate: sampleRate)
-        if let player = try? AVAudioPlayer(data: wavData) {
-            player.delegate = self
-            player.prepareToPlay()
-            player.play()
-            players.append(player)
-            cleanDonePlayers()
-        }
+        _ = play(pcm, sampleRate: sampleRate)
+    }
+
+    private func play(_ pcm: [Int16], sampleRate: Int) -> AVAudioPlayer? {
+        guard !pcm.isEmpty, let player = try? AVAudioPlayer(data: wavDataFromPcm(pcm, sampleRate: sampleRate)) else { return nil }
+        StudioAudioSession.prepareToPlay()
+        player.delegate = self
+        player.prepareToPlay()
+        player.play()
+        cleanDonePlayers()
+        players.append(player)
+        return player
     }
 
     private func playSamples(_ samples: [Float], sampleRate: Int) {
@@ -116,22 +162,9 @@ public final class SoundPreview: NSObject, AVAudioPlayerDelegate, @unchecked Sen
     }
 
     private func wavDataFromPcm(_ pcm: [Int16], sampleRate: Int) -> Data {
-        var pcmData = Data(count: pcm.count * 2)
-        pcmData.withUnsafeMutableBytes { ptr in
-            let dest = ptr.bindMemory(to: Int16.self)
-            for (i, s) in pcm.enumerated() {
-                dest[i] = s.littleEndian
-            }
-        }
+        let pcmData = pcm.map(\.littleEndian).withUnsafeBufferPointer { Data(buffer: $0) }
         let header = Wav.header(sampleRate: sampleRate, channels: 1, dataBytes: Int64(pcmData.count))
         return header + pcmData
-    }
-
-    private func configurePlaybackSession() {
-        #if os(iOS)
-        try? AVAudioSession.sharedInstance().setCategory(.playback, mode: .default, options: [.mixWithOthers])
-        try? AVAudioSession.sharedInstance().setActive(true)
-        #endif
     }
 
     private func cleanDonePlayers() {

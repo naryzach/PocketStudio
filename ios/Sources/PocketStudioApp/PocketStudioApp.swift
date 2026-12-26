@@ -6,6 +6,7 @@ import PocketStudioKit
 @main
 public struct PocketStudioApp: App {
     @StateObject private var appState = AppState()
+    @Environment(\.scenePhase) private var scenePhase
 
     public init() {}
 
@@ -14,6 +15,17 @@ public struct PocketStudioApp: App {
             MainTabView()
                 .environmentObject(appState)
                 .pocketStudioTheme(mode: appState.settings.theme)
+                .onReceive(NotificationCenter.default.publisher(for: UIApplication.willTerminateNotification)) { _ in
+                    // A recording that still runs is found again at the next start.
+                    appState.leftScreen()
+                }
+        }
+        .onChange(of: scenePhase) { phase in
+            switch phase {
+            case .active: appState.cameToFront()
+            case .background: appState.leftScreen()
+            default: break
+            }
         }
     }
 }

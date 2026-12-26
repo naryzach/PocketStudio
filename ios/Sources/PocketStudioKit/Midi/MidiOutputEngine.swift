@@ -85,7 +85,10 @@ public struct DiscoveredMidiHost: Identifiable, Equatable, Codable, Sendable {
 public final class MidiOutputEngine: ObservableObject {
     public static let shared = MidiOutputEngine()
 
-    @Published public var isEnabled: Bool = true
+    /// Notes that sound when it is switched off would go on sounding.
+    @Published public var isEnabled: Bool = true {
+        willSet { if isEnabled, !newValue { panicAllNotesOff() } }
+    }
     @Published public var muteLocalAudio: Bool = false
     @Published public var channel: Int = 1 // 1..16 display (0..15 wire)
     @Published public var velocity: Int = 105
@@ -100,9 +103,18 @@ public final class MidiOutputEngine: ObservableObject {
     @Published public var wifiConnected: Bool = false
     @Published public var isScanning: Bool = false
     @Published public var discoveredHosts: [DiscoveredMidiHost] = []
+    @Published public private(set) var scanProblem: String?
 
     @Published public var packetsSent: Int = 0
     @Published public var lastSentSummary: String = "Ready"
+
+    /// Whether anything listens to what is played.
+    public var hasReceiver: Bool { isEnabled && (wifiConnected || (coreMidiEnabled && !coreMidiDestinations.isEmpty)) }
+
+    /// On which channel each note was started, because it has to end there, even if another one is chosen meanwhile.
+    private var sounding: [Int: UInt8] = [:]
+
+    private static let networkKey = "pocketstudio.midi.network"
 
     #if canImport(CoreMIDI)
     private var midiClient: MIDIClientRef = 0
@@ -125,12 +137,8 @@ public final class MidiOutputEngine: ObservableObject {
     // MARK: - CoreMIDI (RTP-MIDI Network Session + USB / BLE MIDI)
     public func setupCoreMidi() {
         #if canImport(CoreMIDI)
-        #if os(iOS)
-        let session = MIDINetworkSession.default()
-        session.isEnabled = true
-        session.connectionPolicy = .anyone
-        rtpNetworkSessionActive = session.isEnabled
-        #endif
+        // Only for those who have used it before: iOS asks whether the app may use the network, and nobody expects that from a piano.
+        if UserDefaults.standard.bool(forKey: Self.networkKey) { setNetworkSession(true) }
 
         if midiClient == 0 {
             let status = MIDIClientCreateWithBlock("PocketStudio MIDI Out" as CFString, &midiClient) { [weak self] _ in
@@ -142,6 +150,24 @@ public final class MidiOutputEngine: ObservableObject {
                 MIDIOutputPortCreate(midiClient, "PocketStudio Output" as CFString, &outputPort)
             }
         }
+        refreshDestinations()
+        #endif
+    }
+
+    /// The controller was opened: from now on Macs in the network may connect, unless the user has switched that off.
+    public func controllerOpened() {
+        if UserDefaults.standard.object(forKey: Self.networkKey) == nil { setNetworkSession(true) }
+        refreshDestinations()
+    }
+
+    /// MIDI over the network, the way Macs do it.
+    public func setNetworkSession(_ on: Bool) {
+        UserDefaults.standard.set(on, forKey: Self.networkKey)
+        #if canImport(CoreMIDI) && os(iOS)
+        let session = MIDINetworkSession.default()
+        session.connectionPolicy = on ? .anyone : .noOne
+        session.isEnabled = on
+        rtpNetworkSessionActive = session.isEnabled
         refreshDestinations()
         #endif
     }
@@ -178,8 +204,10 @@ public final class MidiOutputEngine: ObservableObject {
 
         guard !trimmed.isEmpty, let nwPort = NWEndpoint.Port(rawValue: port) else { return }
         let conn = NWConnection(host: NWEndpoint.Host(trimmed), port: nwPort, using: .udp)
-        conn.stateUpdateHandler = { [weak self] state in
+        conn.stateUpdateHandler = { [weak self, weak conn] state in
             Task { @MainActor in
+                // The connection before this one may still report that it has ended.
+                guard let conn, self?.udpConnection === conn else { return }
                 switch state {
                 case .ready:
                     self?.wifiConnected = true
@@ -191,8 +219,8 @@ public final class MidiOutputEngine: ObservableObject {
                 }
             }
         }
-        conn.start(queue: netQueue)
         udpConnection = conn
+        conn.start(queue: netQueue)
         #endif
     }
 
@@ -205,9 +233,42 @@ public final class MidiOutputEngine: ObservableObject {
         lastSentSummary = "Wi-Fi MIDI disconnected"
     }
 
-    /// Broadcasts a UDP discovery probe on port 5056 to find Woodshed computers on the local Wi-Fi network.
+    /// The other addresses in the network of `address`, at most 254 of them.
+    nonisolated static func neighbors(of address: UInt32, mask: UInt32) -> [UInt32] {
+        let mask = max(mask, 0xFFFF_FF00)
+        let first = address & mask
+        let last = first | ~mask
+        guard last - first > 1 else { return [] }
+        return ((first + 1)..<last).filter { $0 != address }
+    }
+
+    #if canImport(Darwin)
+    /// The Wi-Fi (or cable) networks the phone is in.
+    nonisolated private static func ownNetworks() -> [(address: UInt32, mask: UInt32)] {
+        var list: UnsafeMutablePointer<ifaddrs>?
+        guard getifaddrs(&list) == 0 else { return [] }
+        defer { freeifaddrs(list) }
+        func value(_ pointer: UnsafeMutablePointer<sockaddr>) -> UInt32 {
+            pointer.withMemoryRebound(to: sockaddr_in.self, capacity: 1) { UInt32(bigEndian: $0.pointee.sin_addr.s_addr) }
+        }
+        var found: [(address: UInt32, mask: UInt32)] = []
+        var next = list
+        while let entry = next {
+            next = entry.pointee.ifa_next
+            guard String(cString: entry.pointee.ifa_name).hasPrefix("en"),
+                  let address = entry.pointee.ifa_addr, address.pointee.sa_family == sa_family_t(AF_INET),
+                  let mask = entry.pointee.ifa_netmask else { continue }
+            found.append((value(address), value(mask)))
+        }
+        return found
+    }
+    #endif
+
+    /// Asks the computers in the Wi-Fi whether Woodshed runs on them.
     public func discoverWoodshedHosts() {
+        guard !isScanning else { return }
         isScanning = true
+        scanProblem = nil
         discoveredHosts = []
         let probeData = MidiOutputPacket.discoveryProbe
         let discoveryPort = MidiOutputPacket.discoveryPort
@@ -223,18 +284,24 @@ public final class MidiOutputEngine: ObservableObject {
                 var tv = timeval(tv_sec: 1, tv_usec: 200_000)
                 setsockopt(fd, SOL_SOCKET, SO_RCVTIMEO, &tv, socklen_t(MemoryLayout<timeval>.size))
 
-                var dest = sockaddr_in()
-                dest.sin_len = UInt8(MemoryLayout<sockaddr_in>.size)
-                dest.sin_family = sa_family_t(AF_INET)
-                dest.sin_port = discoveryPort.bigEndian
-                dest.sin_addr = in_addr(s_addr: INADDR_BROADCAST.bigEndian)
-
-                _ = probeData.withUnsafeBytes { rawBuf in
-                    withUnsafePointer(to: &dest) { ptr in
-                        ptr.withMemoryRebound(to: sockaddr.self, capacity: 1) { sa in
-                            sendto(fd, rawBuf.baseAddress, probeData.count, 0, sa, socklen_t(MemoryLayout<sockaddr_in>.size))
+                func ask(_ address: UInt32) {
+                    var dest = sockaddr_in()
+                    dest.sin_len = UInt8(MemoryLayout<sockaddr_in>.size)
+                    dest.sin_family = sa_family_t(AF_INET)
+                    dest.sin_port = discoveryPort.bigEndian
+                    dest.sin_addr = in_addr(s_addr: address.bigEndian)
+                    _ = probeData.withUnsafeBytes { rawBuf in
+                        withUnsafePointer(to: &dest) { ptr in
+                            ptr.withMemoryRebound(to: sockaddr.self, capacity: 1) { sa in
+                                sendto(fd, rawBuf.baseAddress, probeData.count, 0, sa, socklen_t(MemoryLayout<sockaddr_in>.size))
+                            }
                         }
                     }
+                }
+                // One call to everybody. iPhones only send that with a special permission from Apple, so each one is asked, too.
+                ask(0xFFFF_FFFF)
+                for network in Self.ownNetworks() {
+                    for address in Self.neighbors(of: network.address, mask: network.mask) { ask(address) }
                 }
 
                 var rxBuf = [UInt8](repeating: 0, count: 512)
@@ -265,6 +332,9 @@ public final class MidiOutputEngine: ObservableObject {
             Task { @MainActor in
                 self.discoveredHosts = found
                 self.isScanning = false
+                if found.isEmpty {
+                    self.scanProblem = "No computer answered. Woodshed has to be open on it, in the same Wi-Fi, and iOS has to allow Pocket Studio the local network (Settings app, Privacy)."
+                }
                 if let first = found.first, !self.wifiConnected {
                     self.connectWifi(host: first.ip, port: first.midi_port)
                 }
@@ -278,12 +348,14 @@ public final class MidiOutputEngine: ObservableObject {
         let ch = UInt8(max(0, min(15, (overrideCh ?? channel) - 1)))
         let n = UInt8(max(0, min(127, note)))
         let v = UInt8(max(1, min(127, overrideVel ?? velocity)))
+        sounding[Self.key(note, overrideCh)] = ch
         send(.noteOn(channel: ch, note: n, velocity: v), label: "NoteOn \(n) (ch \(ch + 1))")
     }
 
+    private static func key(_ note: Int, _ channel: Int?) -> Int { (channel ?? 0) * 1000 + note }
+
     public func sendNoteOff(note: Int, channel overrideCh: Int? = nil) {
-        guard isEnabled else { return }
-        let ch = UInt8(max(0, min(15, (overrideCh ?? channel) - 1)))
+        guard isEnabled, let ch = sounding.removeValue(forKey: Self.key(note, overrideCh)) else { return }
         let n = UInt8(max(0, min(127, note)))
         send(.noteOff(channel: ch, note: n, velocity: 0), label: "NoteOff \(n)")
     }
@@ -307,6 +379,7 @@ public final class MidiOutputEngine: ObservableObject {
 
     public func panicAllNotesOff() {
         sustainOn = false
+        sounding.removeAll()
         for ch in 1...16 {
             sendCC(controller: 64, value: 0, channel: ch)
             sendCC(controller: 123, value: 0, channel: ch)

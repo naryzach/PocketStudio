@@ -8,9 +8,6 @@ public struct SettingsView: View {
     @EnvironmentObject var state: AppState
     @Environment(\.studioPalette) private var palette
 
-    @State private var webDavPass: String = ""
-    @State private var backupStatus: String? = nil
-
     public init() {}
 
     private var trashedCount: Int {
@@ -34,14 +31,6 @@ public struct SettingsView: View {
 
             // Audio & Recording
             Section("Audio & Recording") {
-                Picker("Sample Rate", selection: Binding(
-                    get: { state.settings.sampleRate },
-                    set: { rate in state.settingsStore.update { $0.sampleRate = rate } }
-                )) {
-                    Text("48 kHz (Studio)").tag(48000)
-                    Text("44.1 kHz (CD)").tag(44100)
-                }
-
                 Stepper("Default BPM: \(state.settings.bpm)", value: Binding(
                     get: { state.settings.bpm },
                     set: { v in state.settingsStore.update { $0.bpm = v } }
@@ -65,6 +54,11 @@ public struct SettingsView: View {
                         set: { v in state.settingsStore.update { $0.latencyMs = Int(v) } }
                     ), in: -100...250, step: 5)
                     .tint(palette.primary)
+                    .accessibilityLabel("Overdub latency offset")
+                    .accessibilityValue("\(state.settings.latencyMs) milliseconds")
+                    Text("Raise it if your overdubs come in late when you play them with the backing.")
+                        .font(.caption)
+                        .foregroundColor(palette.onSurfaceVariant)
                 }
 
                 Toggle("Keep screen on while recording", isOn: Binding(
@@ -83,6 +77,9 @@ public struct SettingsView: View {
                         Text(s.label).tag(s)
                     }
                 }
+                .tint(palette.primary)
+                // The menu keeps the color it was made with, so another theme needs a new one.
+                .id(palette.primary)
 
                 Toggle("Light keys while music plays", isOn: Binding(
                     get: { state.settings.showNotesOnKeys },
@@ -90,76 +87,24 @@ public struct SettingsView: View {
                 ))
             }
 
-            // Backup (Local Folder + WebDAV)
             Section("Backup") {
-                Picker("Auto-backup", selection: Binding(
-                    get: { state.settings.autoBackup },
-                    set: { v in state.settingsStore.update { $0.autoBackup = v } }
-                )) {
-                    ForEach(AutoBackup.allCases) { a in
-                        Text(a.label).tag(a)
-                    }
-                }
-
-                Toggle("Wi-Fi only", isOn: Binding(
-                    get: { state.settings.wifiOnly },
-                    set: { v in state.settingsStore.update { $0.wifiOnly = v } }
-                ))
-
-                Toggle("Local folder backup", isOn: Binding(
-                    get: { state.settings.folder.enabled },
-                    set: { v in
-                        state.settingsStore.update {
-                            $0.folder.enabled = v
-                            if $0.folder.path.isEmpty {
-                                $0.folder.path = state.repository.baseDirectory.appendingPathComponent("Backups").path
-                                $0.folder.label = "PocketStudio/Backups"
-                            }
-                        }
-                    }
-                ))
-
-                Toggle("WebDAV server", isOn: Binding(
-                    get: { state.settings.webDav.enabled },
-                    set: { v in state.settingsStore.update { $0.webDav.enabled = v } }
-                ))
-
-                if state.settings.webDav.enabled {
-                    TextField("WebDAV URL (e.g. https://nas/dav)", text: Binding(
-                        get: { state.settings.webDav.url },
-                        set: { v in state.settingsStore.update { $0.webDav.url = v } }
-                    ))
-                    .autocorrectionDisabled()
-                    .textInputAutocapitalization(.never)
-
-                    TextField("Folder", text: Binding(
-                        get: { state.settings.webDav.folder },
-                        set: { v in state.settingsStore.update { $0.webDav.folder = v } }
-                    ))
-                    .autocorrectionDisabled()
-                    .textInputAutocapitalization(.never)
-
-                    TextField("Username", text: Binding(
-                        get: { state.settings.webDav.user },
-                        set: { v in state.settingsStore.update { $0.webDav.user = v } }
-                    ))
-                    .autocorrectionDisabled()
-                    .textInputAutocapitalization(.never)
-
-                    SecureField("Password", text: $webDavPass)
-                }
-
                 Button {
-                    runLocalBackup()
+                    state.push(.backup)
                 } label: {
-                    Label("Back Up Library Now", systemImage: "externaldrive.badge.checkmark")
-                        .foregroundColor(palette.primary)
-                }
-
-                if let status = backupStatus {
-                    Text(status)
-                        .font(.caption)
-                        .foregroundColor(palette.onSurfaceVariant)
+                    HStack {
+                        VStack(alignment: .leading, spacing: 2) {
+                            Text("Backup & restore")
+                                .foregroundColor(palette.onSurface)
+                            Text(backupSummary.text)
+                                .font(.caption)
+                                .foregroundColor(backupSummary.isProblem ? palette.error : palette.onSurfaceVariant)
+                        }
+                        Spacer()
+                        Image(systemName: "chevron.right")
+                            .font(.caption2)
+                            .foregroundColor(palette.onSurfaceVariant)
+                            .accessibilityHidden(true)
+                    }
                 }
             }
 
@@ -178,6 +123,7 @@ public struct SettingsView: View {
                         Image(systemName: "chevron.right")
                             .font(.caption2)
                             .foregroundColor(palette.onSurfaceVariant)
+                            .accessibilityHidden(true)
                     }
                 }
             }
@@ -199,7 +145,7 @@ public struct SettingsView: View {
                 HStack {
                     Text("Version")
                     Spacer()
-                    Text("0.4.1")
+                    Text(Bundle.main.object(forInfoDictionaryKey: "CFBundleShortVersionString") as? String ?? "–")
                         .foregroundColor(palette.onSurfaceVariant)
                 }
             }
@@ -210,24 +156,14 @@ public struct SettingsView: View {
         .navigationBarTitleDisplayMode(.inline)
     }
 
-    private func runLocalBackup() {
-        state.repository.save()
-        let backupDir = state.repository.baseDirectory.appendingPathComponent("Backups", isDirectory: true)
-        try? FileManager.default.createDirectory(at: backupDir, withIntermediateDirectories: true)
-        let stamp = ISO8601DateFormatter().string(from: Date()).replacingOccurrences(of: ":", with: "-")
-        let dest = backupDir.appendingPathComponent("library-\(stamp).json")
-        let src = state.repository.baseDirectory.appendingPathComponent("library.json")
-        if let data = try? Data(contentsOf: src) {
-            try? data.write(to: dest, options: .atomic)
-            let now = Int64(Date().timeIntervalSince1970 * 1000)
-            state.settingsStore.update {
-                $0.folder.lastAt = now
-                $0.folder.lastOk = true
-                $0.folder.lastMessage = "Saved \(dest.lastPathComponent)"
-            }
-            backupStatus = "Backed up manifest to Backups/\(dest.lastPathComponent)"
-        } else {
-            backupStatus = "Library saved."
-        }
+    private var backupSummary: (text: String, isProblem: Bool) {
+        let active = BackupService.active(state.settings)
+        if active.isEmpty { return ("Off. Your recordings are only on this phone.", false) }
+        let (folder, webDav) = (state.settings.folder, state.settings.webDav)
+        let runs = active.map { $0 == .folder ? (folder.lastAt, folder.lastOk) : (webDav.lastAt, webDav.lastOk) }
+        if runs.contains(where: { $0.0 > 0 && !$0.1 }) { return ("The last backup didn't work.", true) }
+        guard let last = runs.map(\.0).max(), last > 0 else { return ("No backup has run yet.", false) }
+        let date = Date(timeIntervalSince1970: Double(last) / 1000)
+        return ("Last backup \(date.formatted(date: .abbreviated, time: .shortened))", false)
     }
 }

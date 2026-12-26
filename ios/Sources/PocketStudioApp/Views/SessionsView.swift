@@ -10,18 +10,24 @@ public struct SessionsView: View {
 
     @State private var searchText = ""
     @State private var showFavoritesOnly = false
-    @State private var selectedTag: String? = nil
+    @State private var pickedTag: String? = nil
 
     public init() {}
 
     private var allIdeas: [Idea] { state.repository.ideas }
 
+    /// The last session with the picked tag may be gone, and its chip with it.
+    private var selectedTag: String? {
+        availableTags.contains { $0.tag == pickedTag } ? pickedTag : nil
+    }
+
     private var activeIdeas: [Idea] {
-        allIdeas.filter { $0.deletedAt == nil }
+        let selectedTag = selectedTag
+        return allIdeas.filter { $0.deletedAt == nil }
             .filter { !showFavoritesOnly || $0.favorite }
             .filter { idea in
                 guard let t = selectedTag else { return true }
-                return idea.tagsCsv.split(separator: ",").map { $0.trimmingCharacters(in: .whitespaces) }.contains(t)
+                return Self.tags(of: idea).contains(t)
             }
             .filter {
                 searchText.isEmpty ||
@@ -36,10 +42,7 @@ public struct SessionsView: View {
     private var availableTags: [(tag: String, count: Int)] {
         var counts: [String: Int] = [:]
         for idea in allIdeas where idea.deletedAt == nil {
-            for tag in idea.tagsCsv.split(separator: ",") {
-                let trimmed = tag.trimmingCharacters(in: .whitespaces)
-                if !trimmed.isEmpty { counts[trimmed, default: 0] += 1 }
-            }
+            for tag in Self.tags(of: idea) { counts[tag, default: 0] += 1 }
         }
         return counts.map { ($0.key, $0.value) }.sorted { $0.tag < $1.tag }
     }
@@ -63,6 +66,7 @@ public struct SessionsView: View {
                             Text("A recording is in progress. Tap to return to it.")
                                 .font(.subheadline.weight(.semibold))
                                 .foregroundColor(palette.record)
+                                .multilineTextAlignment(.leading)
                             Spacer()
                             Image(systemName: "chevron.right")
                                 .font(.caption)
@@ -161,7 +165,7 @@ public struct SessionsView: View {
                 ForEach(availableTags, id: \.tag) { item in
                     let isSelected = selectedTag == item.tag
                     StudioChip("#\(item.tag)  \(item.count)", selected: isSelected) {
-                        selectedTag = isSelected ? nil : item.tag
+                        pickedTag = isSelected ? nil : item.tag
                     }
                 }
             }
@@ -173,42 +177,30 @@ public struct SessionsView: View {
         let takes = state.repository.takes.filter { $0.ideaId == idea.id }
         let totalMs = takes.reduce(0) { $0 + $1.durationMs }
         let lyricsPreview = Chords.stripChords(idea.lyrics).replacingOccurrences(of: "\n", with: " ").trimmingCharacters(in: .whitespaces)
-        let firstPeaks = takes.first.map { StudioRepository.decodePeaks($0.peaks) } ?? []
+        let peaks = takes.first.map { StudioRepository.decodePeaks($0.peaks) } ?? []
+        let tags = Self.tags(of: idea)
 
         return Button {
             state.activeIdeaId = idea.id
             state.push(.idea(idea.id))
         } label: {
             VStack(alignment: .leading, spacing: 8) {
-                HStack(alignment: .top) {
-                    VStack(alignment: .leading, spacing: 3) {
-                        Text(idea.title)
-                            .font(.headline)
-                            .foregroundColor(palette.onSurface)
-                            .lineLimit(1)
+                VStack(alignment: .leading, spacing: 3) {
+                    Text(idea.title.isEmpty ? "Untitled" : idea.title)
+                        .font(.headline)
+                        .foregroundColor(palette.onSurface)
+                        .lineLimit(1)
 
-                        Text(metaDescription(takeCount: takes.count, totalMs: totalMs, bpm: idea.bpm, key: idea.musicalKey, updatedAt: idea.updatedAt))
-                            .font(.caption)
-                            .foregroundColor(palette.onSurfaceVariant)
-                            .lineLimit(1)
-                    }
-
-                    Spacer()
-
-                    Button {
-                        var updated = idea
-                        updated.favorite.toggle()
-                        state.repository.upsertIdea(updated)
-                    } label: {
-                        Image(systemName: idea.favorite ? "star.fill" : "star")
-                            .foregroundColor(idea.favorite ? palette.warn : palette.onSurfaceVariant.opacity(0.45))
-                            .font(.system(size: 18))
-                            .padding(4)
-                    }
-                    .buttonStyle(.plain)
+                    Text(metaDescription(takeCount: takes.count, totalMs: totalMs, bpm: idea.bpm, key: idea.musicalKey, updatedAt: idea.updatedAt))
+                        .font(.caption)
+                        .foregroundColor(palette.onSurfaceVariant)
+                        .lineLimit(1)
                 }
+                .padding(.trailing, 36)
 
-                miniWaveformView(takes: takes, peaks: firstPeaks)
+                if !peaks.isEmpty {
+                    miniWaveform(peaks)
+                }
 
                 if !lyricsPreview.isEmpty {
                     Text(lyricsPreview)
@@ -217,18 +209,14 @@ public struct SessionsView: View {
                         .lineLimit(1)
                 }
 
-                if !idea.tagsCsv.isEmpty {
-                    HStack(spacing: 6) {
-                        ForEach(idea.tagsCsv.split(separator: ",").map { $0.trimmingCharacters(in: .whitespaces) }, id: \.self) { t in
-                            if !t.isEmpty {
-                                Text("#\(t)")
-                                    .font(.caption2.weight(.bold))
-                                    .foregroundColor(palette.primary)
-                            }
-                        }
-                    }
+                if !tags.isEmpty {
+                    Text(tags.map { "#\($0)" }.joined(separator: "  "))
+                        .font(.caption2.weight(.bold))
+                        .foregroundColor(palette.primary)
+                        .lineLimit(1)
                 }
             }
+            .frame(maxWidth: .infinity, alignment: .leading)
             .padding(14)
             .background(palette.surfaceContainerLow)
             .clipShape(RoundedRectangle(cornerRadius: StudioRadius.md, style: .continuous))
@@ -236,13 +224,12 @@ public struct SessionsView: View {
                 RoundedRectangle(cornerRadius: StudioRadius.md, style: .continuous)
                     .stroke(palette.outlineVariant.opacity(0.45), lineWidth: 0.5)
             )
+            .accessibilityElement(children: .combine)
         }
         .buttonStyle(.plain)
         .contextMenu {
             Button {
-                var updated = idea
-                updated.favorite.toggle()
-                state.repository.upsertIdea(updated)
+                toggleFavorite(idea)
             } label: {
                 Label(idea.favorite ? "Unfavorite" : "Favorite", systemImage: idea.favorite ? "star.slash" : "star")
             }
@@ -260,26 +247,46 @@ public struct SessionsView: View {
                 Label("Move to Trash", systemImage: "trash")
             }
         }
+        // Beside the card and not inside it, as a button in a button is hard to hit and VoiceOver can't find it.
+        .overlay(alignment: .topTrailing) {
+            Button {
+                toggleFavorite(idea)
+            } label: {
+                Image(systemName: idea.favorite ? "star.fill" : "star")
+                    .foregroundColor(idea.favorite ? palette.warn : palette.onSurfaceVariant.opacity(0.6))
+                    .font(.system(size: 18))
+                    .frame(width: 44, height: 44)
+                    .contentShape(Rectangle())
+            }
+            .buttonStyle(.plain)
+            .accessibilityLabel(idea.favorite ? "Unfavorite \(idea.title)" : "Favorite \(idea.title)")
+            .padding(4)
+        }
     }
 
-    private func miniWaveformView(takes: [Take], peaks: [Float]) -> some View {
-        let barCount = 32
-        return HStack(spacing: 3) {
-            ForEach(0..<barCount, id: \.self) { i in
-                let height: CGFloat = {
-                    if !peaks.isEmpty {
-                        let idx = i * peaks.count / barCount
-                        return max(4, CGFloat(peaks[min(peaks.count - 1, idx)]) * 24)
-                    }
-                    return takes.isEmpty ? 4 : CGFloat(6 + ((i * 17 + (takes.count * 13)) % 18))
-                }()
-                RoundedRectangle(cornerRadius: 1.5)
-                    .fill(takes.isEmpty ? palette.wave.opacity(0.45) : palette.wavePlayed.opacity(0.75))
-                    .frame(maxWidth: .infinity)
-                    .frame(height: height)
+    private func toggleFavorite(_ idea: Idea) {
+        state.repository.updateIdea(id: idea.id) { $0.favorite.toggle() }
+    }
+
+    private static func tags(of idea: Idea) -> [String] {
+        var seen = Set<String>()
+        return idea.tagsCsv.split(separator: ",")
+            .map { $0.trimmingCharacters(in: .whitespaces) }
+            .filter { !$0.isEmpty && seen.insert($0).inserted }
+    }
+
+    private func miniWaveform(_ peaks: [Float]) -> some View {
+        Canvas { context, size in
+            let bars = Waveform.bars(peaks, count: 48)
+            let step = size.width / CGFloat(bars.count)
+            for (i, amp) in bars.enumerated() {
+                let tall = max(3, CGFloat(amp) * size.height)
+                let bar = CGRect(x: CGFloat(i) * step + 1, y: (size.height - tall) / 2, width: max(1, step - 2), height: tall)
+                context.fill(Path(roundedRect: bar, cornerRadius: 1.5), with: .color(palette.wavePlayed.opacity(0.75)))
             }
         }
-        .frame(height: 24, alignment: .center)
+        .frame(height: 24)
+        .accessibilityHidden(true)
     }
 
     private var emptyStateView: some View {
@@ -310,12 +317,17 @@ public struct SessionsView: View {
         }
         if bpm > 0 { parts.append("\(bpm) BPM") }
         if !key.isEmpty { parts.append(key) }
+        // Right after a change this would say "in 0 seconds".
         let date = Date(timeIntervalSince1970: Double(updatedAt) / 1000)
-        let formatter = RelativeDateTimeFormatter()
-        formatter.unitsStyle = .short
-        parts.append(formatter.localizedString(for: date, relativeTo: Date()))
+        parts.append(date.timeIntervalSinceNow > -60 ? "just now" : Self.ago.localizedString(for: date, relativeTo: Date()))
         return parts.joined(separator: " · ")
     }
+
+    private static let ago: RelativeDateTimeFormatter = {
+        let formatter = RelativeDateTimeFormatter()
+        formatter.unitsStyle = .short
+        return formatter
+    }()
 
     private func formatBytes(_ bytes: Int64) -> String {
         let formatter = ByteCountFormatter()

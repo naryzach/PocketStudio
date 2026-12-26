@@ -3,7 +3,7 @@ import SwiftUI
 import PocketStudioKit
 #endif
 
-/// Full-featured Phone MIDI Output Controller inside PocketStudio (iOS), styled with Warm Parchment & Studio Teal.
+/// Plays an instrument on a computer, with the phone as its keys.
 public struct MidiControllerView: View {
     @Environment(\.dismiss) var dismiss
     @Environment(\.studioPalette) private var palette
@@ -11,8 +11,8 @@ public struct MidiControllerView: View {
 
     enum Surface: String, CaseIterable {
         case piano = "Piano"
-        case guitar = "Guitar / Chords"
-        case drums = "Drum Pads"
+        case guitar = "Guitar"
+        case drums = "Drums"
     }
 
     @State private var surface: Surface = .piano
@@ -39,7 +39,9 @@ public struct MidiControllerView: View {
         ("E5", [40, 47, 52])
     ]
 
-    public init() {}
+    private let isSheet: Bool
+
+    public init(isSheet: Bool = false) { self.isSheet = isSheet }
 
     public var body: some View {
         VStack(spacing: 12) {
@@ -62,16 +64,19 @@ public struct MidiControllerView: View {
             Spacer(minLength: 8)
         }
         .background(palette.background.ignoresSafeArea())
-        .navigationTitle("MIDI Controller Out")
+        .navigationTitle("MIDI controller")
         .navigationBarTitleDisplayMode(.inline)
         .toolbar {
+            if isSheet {
+                ToolbarItem(placement: .navigationBarLeading) { Button("Close") { dismiss() } }
+            }
             ToolbarItem(placement: .navigationBarTrailing) {
                 Button {
                     showConnectionSheet = true
                 } label: {
                     HStack(spacing: 5) {
                         SwiftUI.Circle()
-                            .fill(midi.wifiConnected || !midi.coreMidiDestinations.isEmpty ? palette.good : palette.warn)
+                            .fill(midi.hasReceiver ? palette.good : palette.warn)
                             .frame(width: 8, height: 8)
                         Text("Connect")
                             .font(.subheadline.weight(.semibold))
@@ -84,8 +89,11 @@ public struct MidiControllerView: View {
         }
         .onAppear {
             manualIpInput = midi.wifiHost
-            midi.refreshDestinations()
+            midi.controllerOpened()
         }
+        // Nothing may go on sounding on the computer.
+        .onDisappear { silence() }
+        .onChange(of: surface) { _ in silence() }
     }
 
     private var statusHeaderBar: some View {
@@ -97,14 +105,15 @@ public struct MidiControllerView: View {
                     Image(systemName: "antenna.radiowaves.left.and.right")
                         .foregroundColor(midi.wifiConnected ? palette.good : palette.primary)
                     VStack(alignment: .leading, spacing: 1) {
-                        Text(midi.wifiConnected ? "Woodshed: \(midi.wifiHost)" : (midi.coreMidiDestinations.isEmpty ? "Tap to pair computer" : "CoreMIDI (\(midi.coreMidiDestinations.count))"))
-                            .font(.caption.weight(.bold))
+                        Text(midi.wifiConnected ? "Woodshed: \(midi.wifiHost)" : midi.coreMidiDestinations.first ?? "No device")
+                            .font(.subheadline.weight(.bold))
                             .foregroundColor(palette.onSurface)
                             .lineLimit(1)
-                        Text("TX: \(midi.packetsSent) · Ch \(midi.channel) · \(midi.lastSentSummary)")
-                            .font(.system(size: 10, design: .monospaced))
+                        Text(midi.hasReceiver ? "Channel \(midi.channel) · \(midi.packetsSent) sent" : "Tap to connect")
+                            .font(.caption)
                             .foregroundColor(palette.onSurfaceVariant)
                             .lineLimit(1)
+                            .minimumScaleFactor(0.75)
                     }
                 }
                 .padding(.horizontal, 10)
@@ -118,31 +127,33 @@ public struct MidiControllerView: View {
 
             Button { midi.muteLocalAudio.toggle() } label: {
                 Image(systemName: midi.muteLocalAudio ? "speaker.slash.fill" : "speaker.wave.2.fill")
-                    .font(.caption)
-                    .padding(8)
+                    .font(.subheadline)
+                    .frame(width: 38, height: 36)
                     .background(midi.muteLocalAudio ? palette.warn.opacity(0.22) : palette.surfaceContainerHigh)
                     .foregroundColor(midi.muteLocalAudio ? palette.warn : palette.onSurface)
                     .clipShape(RoundedRectangle(cornerRadius: 8))
             }
+            .accessibilityLabel("Sound of the phone")
+            .accessibilityValue(midi.muteLocalAudio ? "Off" : "On")
 
             Button { midi.toggleSustain() } label: {
-                Text("SUS")
-                    .font(.caption2.weight(.bold))
-                    .padding(.horizontal, 8)
-                    .padding(.vertical, 7)
+                Text("Sustain")
+                    .font(.caption.weight(.bold))
+                    .padding(.horizontal, 9)
+                    .frame(minHeight: 36)
                     .background(midi.sustainOn ? palette.primary : palette.surfaceContainerHigh)
                     .foregroundColor(midi.sustainOn ? palette.onPrimary : palette.onSurface)
                     .clipShape(RoundedRectangle(cornerRadius: 8))
             }
+            .accessibilityAddTraits(midi.sustainOn ? .isSelected : [])
 
             Button {
-                activeNotes.removeAll()
-                midi.panicAllNotesOff()
+                silence()
             } label: {
-                Text("OFF")
-                    .font(.caption2.weight(.bold))
-                    .padding(.horizontal, 8)
-                    .padding(.vertical, 7)
+                Text("Silence")
+                    .font(.caption.weight(.bold))
+                    .padding(.horizontal, 9)
+                    .frame(minHeight: 36)
                     .background(palette.recordContainer)
                     .foregroundColor(palette.record)
                     .clipShape(RoundedRectangle(cornerRadius: 8))
@@ -156,19 +167,21 @@ public struct MidiControllerView: View {
         VStack(spacing: 12) {
             HStack(spacing: 12) {
                 HStack(spacing: 6) {
-                    Button("- Oct") { if octaveShift > -2 { octaveShift -= 1 } }
-                        .buttonStyle(.bordered).font(.caption.weight(.bold))
-                    Text("C\(4 + octaveShift)")
-                        .font(.caption.monospaced().weight(.bold))
+                    Button { if octaveShift > -2 { octaveShift -= 1 } } label: { Image(systemName: "chevron.left") }
+                        .buttonStyle(.bordered)
+                        .accessibilityLabel("Octave down")
+                    Text("From C\(3 + octaveShift)")
+                        .font(.subheadline.monospacedDigit())
                         .foregroundColor(palette.onSurface)
-                        .frame(width: 28)
-                    Button("+ Oct") { if octaveShift < 2 { octaveShift += 1 } }
-                        .buttonStyle(.bordered).font(.caption.weight(.bold))
+                        .fixedSize()
+                    Button { if octaveShift < 2 { octaveShift += 1 } } label: { Image(systemName: "chevron.right") }
+                        .buttonStyle(.bordered)
+                        .accessibilityLabel("Octave up")
                 }
                 Spacer()
                 VStack(alignment: .trailing, spacing: 2) {
-                    Text("Vel \(midi.velocity)")
-                        .font(.caption2.monospaced())
+                    Text("Loudness \(midi.velocity)")
+                        .font(.caption.monospacedDigit())
                         .foregroundColor(palette.onSurfaceVariant)
                     Slider(value: Binding(
                         get: { Double(midi.velocity) },
@@ -176,13 +189,14 @@ public struct MidiControllerView: View {
                     ), in: 20...127, step: 1)
                     .frame(width: 110)
                     .tint(palette.primary)
+                    .accessibilityLabel("Loudness")
                 }
             }
             .padding(.horizontal, 16)
 
             HStack(spacing: 16) {
                 VStack(alignment: .leading, spacing: 2) {
-                    Text("Pitch Bend").font(.caption2).foregroundColor(palette.onSurfaceVariant)
+                    Text("Pitch bend").font(.caption).foregroundColor(palette.onSurfaceVariant)
                     Slider(value: $pitchBendValue, in: -8192...8191, onEditingChanged: { editing in
                         if !editing {
                             pitchBendValue = 0
@@ -190,103 +204,54 @@ public struct MidiControllerView: View {
                         }
                     })
                     .tint(palette.primary)
+                    .accessibilityLabel("Pitch bend")
                     .onChange(of: pitchBendValue) { newVal in midi.sendPitchBend(Int16(newVal)) }
                 }
                 VStack(alignment: .leading, spacing: 2) {
-                    Text("Mod (CC1)").font(.caption2).foregroundColor(palette.onSurfaceVariant)
+                    Text("Modulation").font(.caption).foregroundColor(palette.onSurfaceVariant)
                     Slider(value: $modWheelValue, in: 0...127)
                         .tint(palette.primary)
+                        .accessibilityLabel("Modulation")
                         .onChange(of: modWheelValue) { newVal in midi.sendCC(controller: 1, value: UInt8(newVal)) }
                 }
             }
             .padding(.horizontal, 16)
 
-            ScrollView(.horizontal, showsIndicators: false) {
-                let baseMidi = 48 + (octaveShift * 12)
-                let whiteOffsets = [0, 2, 4, 5, 7, 9, 11, 12, 14, 16, 17, 19, 21, 23]
-                let blackKeys: [(off: Int, whiteIdx: Int)] = [
-                    (1, 0), (3, 1), (6, 3), (8, 4), (10, 5),
-                    (13, 7), (15, 8), (18, 10), (20, 11), (22, 12)
-                ]
-
-                ZStack(alignment: .topLeading) {
-                    HStack(spacing: 2) {
-                        ForEach(whiteOffsets, id: \.self) { off in
-                            let note = baseMidi + off
-                            let isDown = activeNotes.contains(note)
-                            ZStack(alignment: .bottom) {
-                                RoundedRectangle(cornerRadius: 6)
-                                    .fill(isDown ? palette.primaryContainer : InstrumentColors.ivory)
-                                    .overlay(RoundedRectangle(cornerRadius: 6).stroke(InstrumentColors.keyLine.opacity(0.5), lineWidth: 1))
-                                if off % 12 == 0 {
-                                    Text("C\((note / 12) - 1)")
-                                        .font(.system(size: 10, weight: .bold, design: .monospaced))
-                                        .foregroundColor(InstrumentColors.ebony)
-                                        .padding(.bottom, 8)
-                                }
-                            }
-                            .frame(width: 44, height: 195)
-                            .gesture(DragGesture(minimumDistance: 0).onChanged { _ in pressNote(note) }.onEnded { _ in releaseNote(note) })
-                        }
-                    }
-
-                    ForEach(blackKeys, id: \.off) { item in
-                        let note = baseMidi + item.off
-                        let isDown = activeNotes.contains(note)
-                        let xOff = CGFloat(item.whiteIdx) * 46.0 + 30.0
-                        RoundedRectangle(cornerRadius: 4)
-                            .fill(isDown ? palette.primary : InstrumentColors.ebony)
-                            .frame(width: 28, height: 118)
-                            .offset(x: xOff, y: 0)
-                            .gesture(DragGesture(minimumDistance: 0).onChanged { _ in pressNote(note) }.onEnded { _ in releaseNote(note) })
-                    }
-                }
-                .padding(.horizontal, 16)
-                .padding(.vertical, 6)
-            }
+            KeyboardView(lowest: 48 + octaveShift * 12, down: activeNotes, onDown: pressNote, onUp: releaseNote)
+                .frame(maxHeight: 300)
+                .padding(.horizontal, 10)
         }
     }
 
     private var guitarControllerSurface: some View {
         ScrollView {
             VStack(alignment: .leading, spacing: 14) {
-                Text("Chord Strum Pads (Hold to send full MIDI chord)")
-                    .font(.caption.weight(.bold)).foregroundColor(palette.onSurfaceVariant)
+                Text("Chords, as long as you hold them")
+                    .font(.subheadline.weight(.semibold)).foregroundColor(palette.onSurfaceVariant)
                     .padding(.horizontal, 16)
 
                 LazyVGrid(columns: [GridItem(.adaptive(minimum: 74), spacing: 10)], spacing: 10) {
-                    ForEach(chordPads, id: \.name) { pad in
+                    ForEach(chordPads.indices, id: \.self) { index in
+                        let pad = chordPads[index]
                         let isDown = activeChordName == pad.name
-                        VStack(spacing: 4) {
-                            Text(pad.name).font(.title3.weight(.bold))
-                                .foregroundColor(isDown ? palette.onPrimary : palette.onSurface)
-                            Text("\(pad.notes.count) notes").font(.system(size: 9, design: .monospaced))
-                                .foregroundColor(isDown ? palette.onPrimary.opacity(0.8) : palette.onSurfaceVariant)
-                        }
+                        Text(pad.name).font(.title3.weight(.bold))
+                            .foregroundColor(isDown ? palette.onPrimary : palette.onSurface)
                         .frame(maxWidth: .infinity, minHeight: 62)
                         .background(isDown ? palette.primary : palette.surfaceContainerLow)
                         .clipShape(RoundedRectangle(cornerRadius: StudioRadius.sm, style: .continuous))
-                        .gesture(
-                            DragGesture(minimumDistance: 0)
-                                .onChanged { _ in
-                                    if activeChordName != pad.name {
-                                        activeChordName = pad.name
-                                        for n in pad.notes { pressNote(n) }
-                                    }
-                                }
-                                .onEnded { _ in
-                                    if activeChordName == pad.name {
-                                        activeChordName = nil
-                                        for n in pad.notes { releaseNote(n) }
-                                    }
-                                }
-                        )
+                        .played(index, name: "Chord \(pad.name)", onDown: { _ in
+                            silenceChord()
+                            activeChordName = pad.name
+                            pad.notes.forEach(pressNote)
+                        }, onUp: { _ in
+                            if activeChordName == pad.name { silenceChord() }
+                        })
                     }
                 }
                 .padding(.horizontal, 16)
 
-                Text("6-String Touch Fretboard (Open – Fret 7)")
-                    .font(.caption.weight(.bold)).foregroundColor(palette.onSurfaceVariant)
+                Text("Strings, up to the seventh fret")
+                    .font(.subheadline.weight(.semibold)).foregroundColor(palette.onSurfaceVariant)
                     .padding(.horizontal, 16)
 
                 let openMidis = [64, 59, 55, 50, 45, 40]
@@ -302,12 +267,12 @@ public struct MidiControllerView: View {
                                 let note = openMidis[row] + fret
                                 let isDown = activeNotes.contains(note)
                                 Text("\(fret)")
-                                    .font(.caption2.monospaced().weight(.bold))
-                                    .frame(maxWidth: .infinity, minHeight: 34)
+                                    .font(.caption.monospacedDigit().weight(.bold))
+                                    .frame(maxWidth: .infinity, minHeight: 40)
                                     .background(isDown ? palette.primary : palette.surfaceContainerLow)
                                     .foregroundColor(isDown ? palette.onPrimary : palette.onSurface)
                                     .clipShape(RoundedRectangle(cornerRadius: 6))
-                                    .gesture(DragGesture(minimumDistance: 0).onChanged { _ in pressNote(note) }.onEnded { _ in releaseNote(note) })
+                                    .played(note, name: "\(names[row]) string, fret \(fret)", onDown: pressNote, onUp: releaseNote)
                             }
                         }
                     }
@@ -319,8 +284,8 @@ public struct MidiControllerView: View {
 
     private var drumControllerSurface: some View {
         VStack(spacing: 12) {
-            Text("Sends General MIDI Drum Notes on Channel 10")
-                .font(.caption)
+            Text("Drums are always sent on channel 10.")
+                .font(.subheadline)
                 .foregroundColor(palette.onSurfaceVariant)
 
             HStack(spacing: 10) { ForEach(DrumKit.top) { midiDrumPad($0) } }.padding(.horizontal, 16)
@@ -331,48 +296,45 @@ public struct MidiControllerView: View {
     private func midiDrumPad(_ pad: DrumKit.Pad) -> some View {
         let isDown = activeNotes.contains(pad.midi)
         return VStack(spacing: 4) {
-            Text(pad.label).font(.caption.weight(.bold))
+            Text(pad.label).font(.caption.weight(.bold)).lineLimit(2).multilineTextAlignment(.center)
                 .foregroundColor(isDown ? palette.onPrimary : palette.onSurface)
-            Text("MIDI \(pad.midi)").font(.system(size: 9, design: .monospaced))
+            Text("Note \(pad.midi)").font(.caption2)
                 .foregroundColor(isDown ? palette.onPrimary.opacity(0.8) : palette.onSurfaceVariant)
         }
         .frame(maxWidth: .infinity, minHeight: 84)
         .background(isDown ? palette.primary : palette.surfaceContainerLow)
         .clipShape(RoundedRectangle(cornerRadius: StudioRadius.md, style: .continuous))
-        .gesture(
-            DragGesture(minimumDistance: 0)
-                .onChanged { _ in
-                    if !activeNotes.contains(pad.midi) {
-                        activeNotes.insert(pad.midi)
-                        if !midi.muteLocalAudio { SoundPreview.shared.playDrum(pad.midi) }
-                        midi.sendNoteOn(note: pad.midi, channel: 10)
-                    }
-                }
-                .onEnded { _ in
-                    if activeNotes.contains(pad.midi) {
-                        activeNotes.remove(pad.midi)
-                        midi.sendNoteOff(note: pad.midi, channel: 10)
-                    }
-                }
-        )
+        .played(pad.midi, name: pad.label, onDown: { note in
+            guard activeNotes.insert(note).inserted else { return }
+            if !midi.muteLocalAudio { SoundPreview.shared.playDrum(note) }
+            midi.sendNoteOn(note: note, channel: 10)
+        }, onUp: { note in
+            guard activeNotes.remove(note) != nil else { return }
+            midi.sendNoteOff(note: note, channel: 10)
+        })
     }
 
     private var connectionSetupSheet: some View {
         Form {
-            Section("MIDI Controller Settings") {
-                Toggle("Enable MIDI Output", isOn: $midi.isEnabled)
-                Toggle("Mute Phone Audio (Controller-Only)", isOn: $midi.muteLocalAudio)
-                Stepper("MIDI Channel: \(midi.channel)", value: $midi.channel, in: 1...16)
+            Section {
+                Toggle("Send MIDI", isOn: $midi.isEnabled)
+                Toggle("Keep the phone silent", isOn: $midi.muteLocalAudio)
+                Stepper("Channel \(midi.channel)", value: $midi.channel, in: 1...16)
             }
 
             Section {
                 Button { midi.discoverWoodshedHosts() } label: {
                     HStack {
                         Image(systemName: "magnifyingglass")
-                        Text(midi.isScanning ? "Scanning Wi-Fi for Woodshed..." : "Auto-Discover Woodshed on Wi-Fi")
+                        Text(midi.isScanning ? "Searching…" : "Search for Woodshed")
                         Spacer()
                         if midi.isScanning { ProgressView() }
                     }
+                }
+                .disabled(midi.isScanning)
+
+                if let problem = midi.scanProblem {
+                    Text(problem).font(.subheadline).foregroundColor(.secondary)
                 }
 
                 ForEach(midi.discoveredHosts) { host in
@@ -394,50 +356,64 @@ public struct MidiControllerView: View {
                 }
 
                 HStack {
-                    TextField("Computer IP (e.g. 192.168.1.42)", text: $manualIpInput)
-                        .keyboardType(.decimalPad)
+                    TextField("Address, such as 192.168.1.42", text: $manualIpInput)
+                        // Not the pad with the digits: in many countries it has a comma instead of the dot.
+                        .keyboardType(.numbersAndPunctuation)
+                        .textInputAutocapitalization(.never)
                         .autocorrectionDisabled()
+                        .accessibilityLabel("Address of the computer")
                     Button(midi.wifiConnected ? "Reconnect" : "Connect") {
                         midi.connectWifi(host: manualIpInput, port: midi.wifiPort)
                     }
                     .buttonStyle(.borderedProminent)
+                    .disabled(manualIpInput.trimmingCharacters(in: .whitespaces).isEmpty)
                 }
 
                 if midi.wifiConnected {
-                    Button("Disconnect Wi-Fi Bridge", role: .destructive) { midi.disconnectWifi() }
+                    Button("Disconnect", role: .destructive) { midi.disconnectWifi() }
                 }
             } header: {
-                Text("Woodshed Wi-Fi Direct MIDI (UDP 5055)")
+                Text("Woodshed, over Wi-Fi")
             } footer: {
-                Text("Open Woodshed on your Mac → Inputs & Phone to see its IP address, or tap Auto-Discover on the same Wi-Fi network.")
+                Text("Woodshed shows the address of the computer under Inputs & Phone. Both have to be in the same Wi-Fi.")
             }
 
-            Section("Standard CoreMIDI Destinations") {
-                Toggle("CoreMIDI Output (USB / BLE / Network)", isOn: $midi.coreMidiEnabled)
-                HStack {
-                    Text("Apple Network RTP-MIDI")
-                    Spacer()
-                    Text(midi.rtpNetworkSessionActive ? "Active" : "Standby")
-                        .foregroundColor(midi.rtpNetworkSessionActive ? palette.good : .secondary)
-                }
+            Section("Other MIDI devices") {
+                Toggle("Send to MIDI devices", isOn: $midi.coreMidiEnabled)
+                Toggle("Let Macs connect over the network", isOn: Binding(
+                    get: { midi.rtpNetworkSessionActive },
+                    set: { midi.setNetworkSession($0) }
+                ))
                 if midi.coreMidiDestinations.isEmpty {
-                    Text("No USB/BLE MIDI destinations connected yet.")
-                        .font(.caption).foregroundColor(.secondary)
+                    Text("None is connected, by cable, Bluetooth or network.")
+                        .font(.subheadline).foregroundColor(.secondary)
                 } else {
                     ForEach(midi.coreMidiDestinations, id: \.self) { name in
                         Label(name, systemImage: "cable.connector")
                     }
                 }
-                Button("Refresh MIDI Devices") { midi.refreshDestinations() }
+                Button("Look again") { midi.refreshDestinations() }
             }
         }
-        .navigationTitle("MIDI Out Pairing")
+        .navigationTitle("Connect")
         .navigationBarTitleDisplayMode(.inline)
         .toolbar {
             ToolbarItem(placement: .navigationBarTrailing) {
                 Button("Done") { showConnectionSheet = false }
             }
         }
+    }
+
+    private func silence() {
+        silenceChord()
+        activeNotes.removeAll()
+        midi.panicAllNotesOff()
+    }
+
+    private func silenceChord() {
+        guard let name = activeChordName else { return }
+        activeChordName = nil
+        chordPads.first { $0.name == name }?.notes.forEach(releaseNote)
     }
 
     private func pressNote(_ note: Int) {

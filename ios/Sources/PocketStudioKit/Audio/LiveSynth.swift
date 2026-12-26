@@ -51,6 +51,9 @@ public final class LiveSynth: ObservableObject, @unchecked Sendable {
 
     // Recording
     private var writer: WavWriter?
+    /// The sound must not wait for the phone's storage.
+    private let writing = DispatchQueue(label: "LiveSynth.writing", qos: .userInitiated)
+    private var observers: [NSObjectProtocol] = []
     private var recordURL: URL?
     private var clock: RecordClock?
     private var takeLive: Bool = false
@@ -100,18 +103,13 @@ public final class LiveSynth: ObservableObject, @unchecked Sendable {
         running = true
         lock.unlock()
 
-        #if os(iOS)
-        do {
-            let session = AVAudioSession.sharedInstance()
-            try session.setCategory(.playback, mode: .default, options: [.mixWithOthers])
-            try session.setActive(true)
-        } catch {
-            // Continue anyway; engine may still run
-        }
-        #endif
+        StudioAudioSession.prepareToPlay()
 
         let eng = AVAudioEngine()
         guard let format = AVAudioFormat(standardFormatWithSampleRate: Double(Self.rate), channels: 2) else {
+            lock.lock()
+            running = false
+            lock.unlock()
             DispatchQueue.main.async { self.failed = "Could not create stereo 48 kHz audio format." }
             return
         }
@@ -139,6 +137,7 @@ public final class LiveSynth: ObservableObject, @unchecked Sendable {
             self.engine = eng
             self.sourceNode = node
             lock.unlock()
+            watch(eng)
             DispatchQueue.main.async { self.failed = nil }
         } catch {
             lock.lock()
@@ -148,17 +147,58 @@ public final class LiveSynth: ObservableObject, @unchecked Sendable {
         }
     }
 
-    public func stop() {
-        lock.lock()
-        running = false
-        if let eng = engine {
-            eng.stop()
-            if let node = sourceNode {
-                eng.detach(node)
+    /// Goes on after headphones were plugged in or a call has ended.
+    private func watch(_ engine: AVAudioEngine) {
+        unwatch()
+        let goOn: (Notification) -> Void = { [weak self] _ in
+            guard let self else { return }
+            self.lock.lock()
+            let current = self.running ? self.engine : nil
+            self.lock.unlock()
+            guard let current, !current.isRunning else { return }
+            StudioAudioSession.prepareToPlay()
+            do {
+                try current.start()
+            } catch {
+                self.failed = "The sound stopped: \(error.localizedDescription)"
             }
         }
+        observers.append(NotificationCenter.default.addObserver(forName: .AVAudioEngineConfigurationChange, object: engine, queue: .main, using: goOn))
+        #if os(iOS)
+        observers.append(NotificationCenter.default.addObserver(forName: AVAudioSession.interruptionNotification, object: nil, queue: .main) { note in
+            guard let raw = note.userInfo?[AVAudioSessionInterruptionTypeKey] as? UInt,
+                  AVAudioSession.InterruptionType(rawValue: raw) == .ended else { return }
+            goOn(note)
+        })
+        #endif
+    }
+
+    private func unwatch() {
+        for observer in observers { NotificationCenter.default.removeObserver(observer) }
+        observers = []
+    }
+
+    deinit {
+        unwatch()
+        engine?.stop()
+    }
+
+    /// Switches the sound off. Save a recording with `stopRecording()` first; one that still runs is thrown away.
+    public func stop() {
+        unwatch()
+        if let unsaved = stopRecording() { try? FileManager.default.removeItem(at: unsaved) }
+        lock.lock()
+        let oldEngine = engine
+        let oldNode = sourceNode
         engine = nil
         sourceNode = nil
+        running = false
+        lock.unlock()
+        // Not while holding the lock: the engine waits for the sound that is being made, and that needs the lock.
+        oldEngine?.stop()
+        if let oldNode { oldEngine?.detach(oldNode) }
+
+        lock.lock()
         pendingEvents.removeAll()
         voices.removeAll()
         byKey.removeAll()
@@ -302,7 +342,6 @@ public final class LiveSynth: ObservableObject, @unchecked Sendable {
             return nil
         }
         writer = nil
-        try? w.close()
         let recordedNotes = takeLive ? MidiTools.fromKeyMarks(marks: marks, totalFrames: framesRecorded, rate: Self.rate) : []
         lastNotes = recordedNotes
         marks.removeAll()
@@ -313,6 +352,7 @@ public final class LiveSynth: ObservableObject, @unchecked Sendable {
         let url = recordURL
         recordURL = nil
         lock.unlock()
+        writing.sync { try? w.close() }
 
         DispatchQueue.main.async {
             self.countIn = 0
@@ -436,7 +476,7 @@ public final class LiveSynth: ObservableObject, @unchecked Sendable {
             let count = frames - takeFrom
             if count > 0 {
                 let slice = takeFrom == 0 ? mono : Array(mono[takeFrom..<frames])
-                try? w.write(samples: slice)
+                writing.async { try? w.write(samples: slice) }
                 framesRecorded += Int64(count)
                 if shouldReport {
                     reportRecordedMs = framesRecorded * 1000 / Int64(Self.rate)

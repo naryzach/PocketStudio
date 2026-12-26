@@ -1,3 +1,4 @@
+import Accelerate
 import Foundation
 
 public struct NoteReading: Equatable, Sendable {
@@ -67,13 +68,9 @@ public enum Yin {
         if tauMax <= tauMin { return nil }
 
         var diff = [Float](repeating: 0.0, count: tauMax + 1)
-        for tau in 1...tauMax {
-            var sum: Float = 0.0
-            for i in 0..<half {
-                let d = samples[i] - samples[i + tau]
-                sum += d * d
-            }
-            diff[tau] = sum
+        samples.withUnsafeBufferPointer { all in
+            guard let start = all.baseAddress else { return }
+            for tau in 1...tauMax { vDSP_distancesq(start, 1, start + tau, 1, &diff[tau], vDSP_Length(half)) }
         }
 
         var cmnd = [Float](repeating: 0.0, count: tauMax + 1)
