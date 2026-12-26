@@ -32,8 +32,11 @@ public enum BackupNames {
     }
 
     /// The name while the file is still on its way. Both apps pass over it.
-    static func unfinished(_ name: String) -> String { hidden + name + ".part" }
-    static func isUnfinished(_ name: String) -> Bool { name.hasPrefix(hidden) && name.hasSuffix(".part") && isPlain(name) }
+    /// Not `.part`: Nextcloud refuses names that end like that.
+    static func unfinished(_ name: String) -> String { hidden + name + ".tmp" }
+    static func isUnfinished(_ name: String) -> Bool {
+        name.hasPrefix(hidden) && (name.hasSuffix(".tmp") || name.hasSuffix(".part")) && isPlain(name)
+    }
     static func isHidden(_ name: String) -> Bool { name.hasPrefix(hidden) }
 
     /// When a library list was saved, from its name.

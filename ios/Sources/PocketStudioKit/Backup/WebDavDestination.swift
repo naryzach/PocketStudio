@@ -97,21 +97,28 @@ public final class WebDavDestination: BackupDestination, @unchecked Sendable {
         }
     }
 
+    private static let written: Set<Int> = [200, 201, 204]
+    private static let refused = Set(400..<500)
+    private static let anyAnswer = Set(200..<600)
+
+    /// Returns what the server answered.
     @discardableResult
-    private func send(_ request: URLRequest, ok: Set<Int>) async throws -> Data {
+    private func send(_ request: URLRequest, ok: Set<Int>) async throws -> Int {
         do {
-            let (data, response) = try await session.data(for: request)
+            let (_, response) = try await session.data(for: request)
             try check(response, ok: ok)
-            return data
+            return (response as? HTTPURLResponse)?.statusCode ?? 0
         } catch { throw readable(error) }
     }
 
-    private func put(_ file: URL, _ target: URL) async throws {
+    @discardableResult
+    private func put(_ file: URL, _ target: URL, ok: Set<Int>) async throws -> Int {
         do {
             var message = request("PUT", target)
             message.setValue(BackupNames.mimeType(for: target.lastPathComponent), forHTTPHeaderField: "Content-Type")
             let (_, response) = try await session.upload(for: message, fromFile: file)
-            try check(response, ok: [200, 201, 204])
+            try check(response, ok: ok)
+            return (response as? HTTPURLResponse)?.statusCode ?? 0
         } catch { throw readable(error) }
     }
 
@@ -155,20 +162,16 @@ public final class WebDavDestination: BackupDestination, @unchecked Sendable {
         try await make(folder + [place])
         let part = url(folder + [place, BackupNames.unfinished(name)], isFolder: false)
         let target = url(folder + [place, name], isFolder: false)
-        // The file gets its real name only when all of it has arrived.
-        try await put(file, part)
-        var move = request("MOVE", part)
-        move.setValue(target.absoluteString, forHTTPHeaderField: "Destination")
-        move.setValue("T", forHTTPHeaderField: "Overwrite")
-        do {
-            try await send(move, ok: [200, 201, 204])
-        } catch is CancellationError {
-            throw CancellationError()
-        } catch {
-            // A server that can't rename gets the file directly.
-            _ = try? await send(request("DELETE", part), ok: [200, 202, 204, 404])
-            try await put(file, target)
+        // The file gets its real name only when all of it has arrived. An upload that breaks off ends here.
+        if Self.written.contains(try await put(file, part, ok: Self.written.union(Self.refused))) {
+            var move = request("MOVE", part)
+            move.setValue(target.absoluteString, forHTTPHeaderField: "Destination")
+            move.setValue("T", forHTTPHeaderField: "Overwrite")
+            if Self.written.contains(try await send(move, ok: Self.anyAnswer)) { return }
         }
+        // Some servers don't take such a name, and some can't rename, for example behind a proxy that changes their address.
+        _ = try? await send(request("DELETE", part), ok: [200, 202, 204, 404])
+        try await put(file, target, ok: Self.written)
     }
 
     public func list(_ place: String) async throws -> [BackupFile] {
