@@ -29,8 +29,8 @@ android {
         minSdk = 26
         targetSdk = 36
         // versionCode must go up by at least one for every upload to Google Play; versionName is what people see
-        versionCode = 9
-        versionName = "0.4.1"
+        versionCode = 10
+        versionName = "0.4.2"
 
         testInstrumentationRunner = "androidx.test.runner.AndroidJUnitRunner"
     }
