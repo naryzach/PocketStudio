@@ -105,7 +105,7 @@ public struct MidiControllerView: View {
                     Image(systemName: "antenna.radiowaves.left.and.right")
                         .foregroundColor(midi.wifiConnected ? palette.good : palette.primary)
                     VStack(alignment: .leading, spacing: 1) {
-                        Text(midi.wifiConnected ? "Woodshed: \(midi.wifiHost)" : midi.coreMidiDestinations.first ?? "Not connected")
+                        Text(midi.wifiConnected ? "Woodshed: \(midi.wifiHost)" : midi.coreMidiDestinations.first ?? "No device")
                             .font(.subheadline.weight(.bold))
                             .foregroundColor(palette.onSurface)
                             .lineLimit(1)

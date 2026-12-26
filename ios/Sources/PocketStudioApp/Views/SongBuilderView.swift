@@ -78,6 +78,14 @@ struct SongBuilderView: View {
 
             timeline(clips, takes, durations, length)
 
+            if clips.isEmpty {
+                Text("Tap \(Image(systemName: "plus.circle")) on a lane to put a take there. It starts at the red line.")
+                    .font(.subheadline)
+                    .foregroundColor(palette.onSurfaceVariant)
+                    .multilineTextAlignment(.center)
+                    .padding()
+            }
+
             if let clip = clips.first(where: { $0.id == selectedClipId }) {
                 inspector(clip, clips, durations)
             }

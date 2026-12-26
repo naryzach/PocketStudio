@@ -227,7 +227,7 @@ public struct TheoryView: View {
                         Button("\(idea.name) (\(idea.steps.joined(separator: " – ")))") { setProgression(idea.steps) }
                     }
                 } label: {
-                    chip("Start from", icon: "wand.and.stars", trailing: "chevron.down")
+                    chip("Ideas", icon: "wand.and.stars", trailing: "chevron.down")
                 }
                 Spacer()
                 tempoControl

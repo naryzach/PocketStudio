@@ -123,7 +123,7 @@ public struct BackupView: View {
                 ))
                 status(at: settings.webDav.lastAt, ok: settings.webDav.lastOk, message: settings.webDav.lastMessage)
             }
-            TextField("https://nas.example.com:8443", text: $address)
+            TextField(String("https://nas.example.com:8443"), text: $address)
                 .accessibilityLabel("Server address")
                 .keyboardType(.URL)
                 .textInputAutocapitalization(.never)
