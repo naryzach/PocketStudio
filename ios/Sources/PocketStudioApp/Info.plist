@@ -7,5 +7,13 @@
 	<array>
 		<string>audio</string>
 	</array>
+	<!-- Home servers often have a certificate that they made themselves. iOS refuses those for names such as nas.example.com,
+	     even after the user has compared the fingerprint and trusts it. The app itself takes https addresses only,
+	     and checks every certificate: by the usual rules, or against that fingerprint. -->
+	<key>NSAppTransportSecurity</key>
+	<dict>
+		<key>NSAllowsArbitraryLoads</key>
+		<true/>
+	</dict>
 </dict>
 </plist>
