@@ -113,6 +113,7 @@ public struct MidiControllerView: View {
                             .font(.caption)
                             .foregroundColor(palette.onSurfaceVariant)
                             .lineLimit(1)
+                            .minimumScaleFactor(0.75)
                     }
                 }
                 .padding(.horizontal, 10)

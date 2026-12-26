@@ -67,8 +67,14 @@ public struct TrashView: View {
                                 Button(role: .destructive) {
                                     deleting = idea
                                 } label: {
-                                    Label("Delete forever", systemImage: "trash.fill")
-                                        .font(.caption.weight(.semibold))
+                                    Label {
+                                        Text("Delete forever")
+                                    } icon: {
+                                        // In a list an icon gets the color of the app, which can't be seen on red.
+                                        Image(systemName: "trash.fill").foregroundColor(palette.onError)
+                                    }
+                                    .font(.caption.weight(.semibold))
+                                    .foregroundColor(palette.onError)
                                 }
                                 .buttonStyle(.borderedProminent)
                                 .tint(palette.error)

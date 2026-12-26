@@ -77,6 +77,7 @@ public struct SettingsView: View {
                         Text(s.label).tag(s)
                     }
                 }
+                .tint(palette.primary)
 
                 Toggle("Light keys while music plays", isOn: Binding(
                     get: { state.settings.showNotesOnKeys },

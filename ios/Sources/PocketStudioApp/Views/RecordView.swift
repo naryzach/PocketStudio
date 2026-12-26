@@ -44,7 +44,8 @@ public struct RecordView: View {
         // It scrolls when the phone is held sideways, or the text is large.
         GeometryReader { space in
             ScrollView {
-                content.frame(minHeight: space.size.height)
+                // On a small phone everything moves closer together, so that the record button is on the screen.
+                content(spacing: space.size.height < 640 ? 10 : 20).frame(minHeight: space.size.height)
             }
         }
         .background(palette.background.ignoresSafeArea())
@@ -65,8 +66,8 @@ public struct RecordView: View {
         .onAppear { backingEnabled = hasBacking }
     }
 
-    private var content: some View {
-        VStack(spacing: 20) {
+    private func content(spacing: CGFloat) -> some View {
+        VStack(spacing: spacing) {
             if let idea = targetIdea {
                 HStack(spacing: 8) {
                     Image(systemName: "music.note.list")

@@ -46,6 +46,7 @@ public struct StudioPalette: Equatable, Sendable {
     public let outlineVariant: Color
 
     public let error: Color
+    public let onError: Color
     public let errorContainer: Color
     public let onErrorContainer: Color
 
@@ -91,6 +92,7 @@ public struct StudioPalette: Equatable, Sendable {
         outlineVariant: Color(hex: 0xD0CCBF),
 
         error: Color(hex: 0xBA1A1A),
+        onError: .white,
         errorContainer: Color(hex: 0xFFDAD6),
         onErrorContainer: Color(hex: 0x410002),
 
@@ -136,6 +138,7 @@ public struct StudioPalette: Equatable, Sendable {
         outlineVariant: Color(hex: 0x3D414A),
 
         error: Color(hex: 0xFFB4AB),
+        onError: Color(hex: 0x690005),
         errorContainer: Color(hex: 0x93000A),
         onErrorContainer: Color(hex: 0xFFDAD6),
 

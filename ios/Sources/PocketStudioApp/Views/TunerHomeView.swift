@@ -71,6 +71,12 @@ public struct TunerHomeView: View {
         return cents > 0 ? "A little sharp. Tune down." : "A little flat. Tune up."
     }
 
+    /// "+3 cents". Exactly in tune has no sign.
+    private static func centsText(_ cents: Float) -> String {
+        let rounded = Int(cents.rounded())
+        return "\(rounded > 0 ? "+" : "")\(rounded) cents"
+    }
+
     public var body: some View {
         let tuning = tuning
         let reading = reading(tuning)
@@ -153,7 +159,7 @@ public struct TunerHomeView: View {
 
                 Group {
                     if let frequency, let midi = reading.midi, let cents = reading.cents {
-                        Text("\(String(format: "%.1f", frequency)) Hz  ·  \(Tunings.label(midi, flats: tuning.flats))  ·  \(String(format: "%+.0f", cents)) cents")
+                        Text("\(String(format: "%.1f", frequency)) Hz  ·  \(Tunings.label(midi, flats: tuning.flats))  ·  \(Self.centsText(cents))")
                     } else {
                         Text("A4 = 440 Hz")
                     }
