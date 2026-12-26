@@ -3,21 +3,32 @@ import AVFoundation
 import Combine
 
 /// Shared microphone manager with owner-scoped exclusivity (matching Android commit `0a3ae33`).
-/// Starting a new owner automatically stops and notifies the previous owner.
-/// Stopping is owner-checked: `stop(owner:)` only stops if `owner` currently holds the microphone.
+/// Starting a new owner automatically stops and notifies the previous owner, except that nobody takes the microphone
+/// from a recording. Stopping is owner-checked: `stop(owner:)` only stops if `owner` currently holds the microphone.
 public final class AudioMicHub: ObservableObject, @unchecked Sendable {
-    public static let shared = AudioMicHub(useHardware: true)
+    public static let shared: AudioMicHub = {
+        #if DEBUG
+        // For the screen tests, so that they don't listen to the computer they run on.
+        if ProcessInfo.processInfo.environment["PRETEND_MICROPHONE"] != nil { return pretend() }
+        #endif
+        return AudioMicHub(useHardware: true)
+    }()
 
     public typealias SampleHandler = @Sendable (_ samples: [Float], _ sampleRate: Int) -> Void
     public typealias PreemptHandler = @Sendable () -> Void
+
+    public static let busyMessage = "The microphone is busy with your recording."
+    public static let deniedMessage = "Pocket Studio may not use the microphone. You can allow it in the Settings app."
 
     private let lock = NSLock()
     private let useHardware: Bool
 
     private var engine: AVAudioEngine?
     private var currentOwner: String?
+    private var bufferSize: AVAudioFrameCount = 2048
     private var sampleHandler: SampleHandler?
     private var preemptHandler: PreemptHandler?
+    private var observers: [NSObjectProtocol] = []
 
     @Published public private(set) var activeOwner: String? = nil
     @Published public private(set) var isListening: Bool = false
@@ -26,6 +37,11 @@ public final class AudioMicHub: ObservableObject, @unchecked Sendable {
 
     public init(useHardware: Bool = true) {
         self.useHardware = useHardware
+        if useHardware { watchPhone() }
+    }
+
+    deinit {
+        for observer in observers { NotificationCenter.default.removeObserver(observer) }
     }
 
     public func isOwnedBy(_ owner: String) -> Bool {
@@ -34,8 +50,37 @@ public final class AudioMicHub: ObservableObject, @unchecked Sendable {
         return currentOwner == owner
     }
 
+    // MARK: - Permission
+
+    /// Asks the user once, without holding up the app. The answer comes on the main thread.
+    public func askPermission(_ answer: @escaping (Bool) -> Void) {
+        #if os(iOS)
+        guard useHardware else { return answer(true) }
+        let session = AVAudioSession.sharedInstance()
+        switch session.recordPermission {
+        case .granted:
+            permissionDenied = false
+            answer(true)
+        case .denied:
+            permissionDenied = true
+            answer(false)
+        default:
+            session.requestRecordPermission { granted in
+                DispatchQueue.main.async {
+                    self.permissionDenied = !granted
+                    answer(granted)
+                }
+            }
+        }
+        #else
+        answer(true)
+        #endif
+    }
+
+    // MARK: - Starting and stopping
+
     /// Acquire the shared microphone for `owner`. Stops any previous owner first.
-    /// Returns an error message on failure, or `nil` when started successfully.
+    /// Returns an error message on failure, or `nil` when started successfully. Call `askPermission` before.
     @discardableResult
     public func start(
         owner: String,
@@ -43,16 +88,8 @@ public final class AudioMicHub: ObservableObject, @unchecked Sendable {
         onPreempted: PreemptHandler? = nil,
         onSamples: @escaping SampleHandler
     ) -> String? {
-        var previousPreempt: PreemptHandler? = nil
-
         lock.lock()
-        if currentOwner != nil && currentOwner != owner {
-            previousPreempt = preemptHandler
-            teardownEngineLocked()
-            currentOwner = nil
-            sampleHandler = nil
-            preemptHandler = nil
-        } else if currentOwner == owner {
+        if currentOwner == owner {
             // Re-attaching handler for the same owner
             sampleHandler = onSamples
             preemptHandler = onPreempted
@@ -60,103 +97,85 @@ public final class AudioMicHub: ObservableObject, @unchecked Sendable {
             publishState(owner: owner, listening: true, error: nil)
             return nil
         }
+        if currentOwner == AudioRecorder.ownerId {
+            lock.unlock()
+            return Self.busyMessage
+        }
+        let previousPreempt = currentOwner == nil ? nil : preemptHandler
+        let previousEngine = releaseLocked()
         lock.unlock()
-
+        Self.shutDown(previousEngine)
         previousPreempt?()
 
-        if !useHardware {
-            lock.lock()
-            currentOwner = owner
-            sampleHandler = onSamples
-            preemptHandler = onPreempted
-            lock.unlock()
-            publishState(owner: owner, listening: true, error: nil)
-            return nil
-        }
+        if useHardware, let problem = prepareHardware() { return fail(problem) }
 
+        lock.lock()
+        currentOwner = owner
+        self.bufferSize = bufferSize
+        sampleHandler = onSamples
+        preemptHandler = onPreempted
+        lock.unlock()
+
+        if useHardware, let problem = startEngine() {
+            lock.lock()
+            let engine = releaseLocked()
+            lock.unlock()
+            Self.shutDown(engine)
+            return fail(problem)
+        }
+        publishState(owner: owner, listening: true, error: nil)
+        return nil
+    }
+
+    private func fail(_ problem: String) -> String {
+        if useHardware { StudioAudioSession.microphoneIsOff() }
+        publishState(owner: nil, listening: false, error: problem)
+        return problem
+    }
+
+    private func prepareHardware() -> String? {
         #if os(iOS)
-        let session = AVAudioSession.sharedInstance()
-        if session.recordPermission == .denied {
+        guard AVAudioSession.sharedInstance().recordPermission == .granted else {
             DispatchQueue.main.async { self.permissionDenied = true }
-            let err = "Microphone permission is needed. Enable it in Settings."
-            publishState(owner: nil, listening: false, error: err)
-            return err
-        }
-        if session.recordPermission == .undetermined {
-            let sem = DispatchSemaphore(value: 0)
-            var granted = false
-            session.requestRecordPermission { ok in
-                granted = ok
-                sem.signal()
-            }
-            _ = sem.wait(timeout: .now() + 15)
-            if !granted {
-                DispatchQueue.main.async { self.permissionDenied = true }
-                let err = "Microphone permission was denied."
-                publishState(owner: nil, listening: false, error: err)
-                return err
-            }
-        }
-        do {
-            try session.setCategory(.playAndRecord, mode: .measurement, options: [.defaultToSpeaker, .allowBluetooth])
-            try session.setActive(true)
-        } catch {
-            let err = "Couldn't configure audio session: \(error.localizedDescription)"
-            publishState(owner: nil, listening: false, error: err)
-            return err
+            return Self.deniedMessage
         }
         #endif
+        do {
+            try StudioAudioSession.turnMicrophoneOn()
+            return nil
+        } catch {
+            return "The microphone could not be turned on: \(error.localizedDescription)"
+        }
+    }
 
+    /// Starts listening for the current owner.
+    private func startEngine() -> String? {
         let audioEngine = AVAudioEngine()
         let inputNode = audioEngine.inputNode
         let format = inputNode.outputFormat(forBus: 0)
         let rate = Int(format.sampleRate)
-        guard rate > 0, format.channelCount > 0 else {
-            let err = "Microphone input format is unavailable."
-            publishState(owner: nil, listening: false, error: err)
-            return err
+        guard rate > 0, format.channelCount > 0 else { return "There is no microphone." }
+
+        inputNode.installTap(onBus: 0, bufferSize: bufferSize, format: format) { [weak self, weak audioEngine] buffer, _ in
+            guard let self, let audioEngine else { return }
+            let frameLength = Int(buffer.frameLength)
+            guard frameLength > 0, let channelData = buffer.floatChannelData else { return }
+            let samples = Array(UnsafeBufferPointer(start: channelData[0], count: frameLength))
+            self.lock.lock()
+            let handler = self.engine === audioEngine ? self.sampleHandler : nil
+            self.lock.unlock()
+            handler?(samples, rate)
         }
 
         lock.lock()
-        currentOwner = owner
-        sampleHandler = onSamples
-        preemptHandler = onPreempted
         engine = audioEngine
         lock.unlock()
-
-        inputNode.installTap(onBus: 0, bufferSize: bufferSize, format: format) { [weak self] buffer, _ in
-            guard let self = self else { return }
-            let frameLength = Int(buffer.frameLength)
-            guard frameLength > 0, let channelData = buffer.floatChannelData else { return }
-            let ptr = channelData[0]
-            var samples = [Float](repeating: 0.0, count: frameLength)
-            for i in 0..<frameLength {
-                samples[i] = ptr[i]
-            }
-            self.lock.lock()
-            let handler = self.sampleHandler
-            let active = self.currentOwner == owner
-            self.lock.unlock()
-            if active {
-                handler?(samples, rate)
-            }
-        }
-
         do {
             audioEngine.prepare()
             try audioEngine.start()
-            publishState(owner: owner, listening: true, error: nil)
             return nil
         } catch {
-            lock.lock()
-            teardownEngineLocked()
-            currentOwner = nil
-            sampleHandler = nil
-            preemptHandler = nil
-            lock.unlock()
-            let err = "Couldn't start microphone: \(error.localizedDescription)"
-            publishState(owner: nil, listening: false, error: err)
-            return err
+            return "The microphone could not be started: \(error.localizedDescription)"
         }
     }
 
@@ -167,13 +186,51 @@ public final class AudioMicHub: ObservableObject, @unchecked Sendable {
             lock.unlock()
             return
         }
-        teardownEngineLocked()
-        currentOwner = nil
-        sampleHandler = nil
-        preemptHandler = nil
+        let old = releaseLocked()
         lock.unlock()
+        Self.shutDown(old)
+        if useHardware { StudioAudioSession.microphoneIsOff() }
         publishState(owner: nil, listening: false, error: nil)
     }
+
+    /// Takes the microphone away from its owner and tells it so, as a phone call does.
+    public func interrupt() {
+        lock.lock()
+        let handler = currentOwner == nil ? nil : preemptHandler
+        let hadOwner = currentOwner != nil
+        let old = releaseLocked()
+        lock.unlock()
+        guard hadOwner else { return }
+        Self.shutDown(old)
+        if useHardware { StudioAudioSession.microphoneIsOff() }
+        publishState(owner: nil, listening: false, error: nil)
+        handler?()
+    }
+
+    #if DEBUG
+    private var pretendTimer: DispatchSourceTimer?
+
+    /// A microphone that hears a plucked A string, again and again.
+    private static func pretend() -> AudioMicHub {
+        let hub = AudioMicHub(useHardware: false)
+        let rate = 44_100, size = 2_048
+        var at = 0
+        let timer = DispatchSource.makeTimerSource(queue: DispatchQueue(label: "AudioMicHub.pretend"))
+        timer.schedule(deadline: .now(), repeating: Double(size) / Double(rate))
+        timer.setEventHandler { [weak hub] in
+            let samples = (at..<(at + size)).map { i -> Float in
+                let time = Double(i % (rate * 2)) / Double(rate)
+                let wave = sin(2 * .pi * 110 * Double(i) / Double(rate)) + 0.4 * sin(2 * .pi * 220 * Double(i) / Double(rate))
+                return Float(0.4 * exp(-1.2 * time) * wave)
+            }
+            at += size
+            hub?.injectSamples(samples, sampleRate: rate)
+        }
+        timer.resume()
+        hub.pretendTimer = timer
+        return hub
+    }
+    #endif
 
     /// For unit tests: feeds synthetic PCM buffers to the active owner when `useHardware == false`.
     public func injectSamples(_ samples: [Float], sampleRate: Int = 44100) {
@@ -183,19 +240,59 @@ public final class AudioMicHub: ObservableObject, @unchecked Sendable {
         handler?(samples, sampleRate)
     }
 
-    private func teardownEngineLocked() {
-        if let eng = engine {
-            eng.inputNode.removeTap(onBus: 0)
-            eng.stop()
-            engine = nil
+    private func releaseLocked() -> AVAudioEngine? {
+        let old = engine
+        engine = nil
+        currentOwner = nil
+        sampleHandler = nil
+        preemptHandler = nil
+        return old
+    }
+
+    private static func shutDown(_ engine: AVAudioEngine?) {
+        guard let engine else { return }
+        engine.inputNode.removeTap(onBus: 0)
+        engine.stop()
+    }
+
+    // MARK: - What the phone does
+
+    private func watchPhone() {
+        let center = NotificationCenter.default
+        #if os(iOS)
+        observers.append(center.addObserver(forName: AVAudioSession.interruptionNotification, object: nil, queue: .main) { [weak self] note in
+            guard let raw = note.userInfo?[AVAudioSessionInterruptionTypeKey] as? UInt,
+                  AVAudioSession.InterruptionType(rawValue: raw) == .began else { return }
+            self?.interrupt()
+        })
+        observers.append(center.addObserver(forName: AVAudioSession.mediaServicesWereResetNotification, object: nil, queue: .main) { [weak self] _ in
+            self?.interrupt()
+        })
+        #endif
+        // Headphones were plugged in or pulled out, for example: the engine has stopped, and the new microphone may have another rate.
+        observers.append(center.addObserver(forName: .AVAudioEngineConfigurationChange, object: nil, queue: .main) { [weak self] note in
+            self?.restart(after: note.object as? AVAudioEngine)
+        })
+    }
+
+    private func restart(after changed: AVAudioEngine?) {
+        lock.lock()
+        guard let changed, engine === changed, currentOwner != nil else {
+            lock.unlock()
+            return
         }
+        engine = nil
+        lock.unlock()
+        Self.shutDown(changed)
+        if startEngine() != nil { interrupt() }
     }
 
     private func publishState(owner: String?, listening: Bool, error: String?) {
-        DispatchQueue.main.async {
+        let change = {
             self.activeOwner = owner
             self.isListening = listening
             self.lastError = error
         }
+        if Thread.isMainThread { change() } else { DispatchQueue.main.async(execute: change) }
     }
 }

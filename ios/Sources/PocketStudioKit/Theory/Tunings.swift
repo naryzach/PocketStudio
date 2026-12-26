@@ -150,6 +150,12 @@ public enum Tunings {
         return custom.first(where: { $0.id == id })?.toTuning() ?? presets.first(where: { $0.id == id }) ?? presets[0]
     }
 
+    /// The lowest note to listen for: a good bit below the lowest string, because it may still have to be tuned up.
+    public static func lowestHz(of tuning: Tuning) -> Float {
+        guard let lowest = tuning.notes.min() else { return 27 }
+        return max(24, min(60, frequency(lowest) * 0.8))
+    }
+
     public static func nearestString(tuning: Tuning, hz: Float) -> Int {
         precondition(!tuning.isChromatic, "the chromatic tuner has no strings")
         let targetLog = log(Double(hz))

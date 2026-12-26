@@ -369,7 +369,7 @@ public enum Mixdown {
     ) -> Bool {
         var tracks: [Track] = []
         for s in sources {
-            guard let reader = try? PcmReader(url: s.url) else { continue }
+            guard let reader = try? PcmReader(url: DecodedAudio.wav(for: s.url)) else { continue }
             if reader.info.frameCount == 0 { reader.close(); continue }
             let fileRate = Int64(reader.info.sampleRate)
             let from = min(reader.info.frameCount, max(0, s.srcStartMs) * fileRate / 1000)

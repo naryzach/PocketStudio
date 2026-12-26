@@ -3,10 +3,11 @@ import SwiftUI
 import PocketStudioKit
 #endif
 
-/// Procedural drum beats, bass lines and synth pads matching Android `LoopsScreen.kt`.
+/// Beats, bass lines and pads that are made from the tempo and the chords of a session.
 public struct LoopsView: View {
     @EnvironmentObject var state: AppState
     @Environment(\.studioPalette) private var palette
+    @Environment(\.scenePhase) private var scenePhase
     let ideaId: String
 
     @State private var kind: Loops.Kind = .pad
@@ -26,7 +27,7 @@ public struct LoopsView: View {
     }
 
     private var idea: Idea? {
-        state.repository.ideas.first(where: { $0.id == ideaId })
+        state.repository.idea(id: ideaId)
     }
 
     private var musicKey: MusicKey {
@@ -118,6 +119,7 @@ public struct LoopsView: View {
                     .shadow(radius: 4)
                     .padding(.bottom, 16)
                     .transition(.move(edge: .bottom).combined(with: .opacity))
+                    .allowsHitTesting(false)
             }
         }
         .sheet(isPresented: $showTypeChords) {
@@ -151,6 +153,7 @@ public struct LoopsView: View {
         .onDisappear {
             stopPreview()
         }
+        .onChange(of: scenePhase) { if $0 == .background { stopPreview() } }
     }
 
     private var tempoAndLengthCard: some View {
@@ -177,6 +180,7 @@ public struct LoopsView: View {
                 }
             }
             .tint(palette.primary)
+            .accessibilityLabel("Tempo")
 
             if sessionBpm <= 0 {
                 Text("This session has no tempo yet: the first loop you add sets it.")
@@ -251,7 +255,7 @@ public struct LoopsView: View {
                         }
                     }
                     Divider()
-                    Button("Type your own...") {
+                    Button("Type your own…") {
                         showTypeChords = true
                     }
                 } label: {
@@ -309,15 +313,16 @@ public struct LoopsView: View {
                 addLoop(style)
             } label: {
                 Label("Add", systemImage: "plus")
-                    .font(.caption.weight(.bold))
+                    .font(.subheadline.weight(.bold))
                     .padding(.horizontal, 12)
-                    .padding(.vertical, 7)
+                    .padding(.vertical, 8)
                     .background(palette.secondaryContainer)
                     .foregroundColor(palette.onSecondaryContainer)
                     .clipShape(Capsule())
             }
             .buttonStyle(.plain)
             .disabled(busyMessage != nil)
+            .accessibilityLabel("Add \(style.label)")
         }
         .padding(.horizontal, 10)
         .padding(.vertical, 10)
@@ -366,7 +371,7 @@ public struct LoopsView: View {
     private func addLoop(_ style: Loops.Style) {
         stopPreview()
         guard let currentIdea = idea else { return }
-        busyMessage = "Rendering \(style.label)..."
+        busyMessage = "Making \(style.label)…"
         let currentChords = chords
         let currentBpm = bpm
         let currentBars = bars
@@ -397,7 +402,7 @@ public struct LoopsView: View {
             await MainActor.run {
                 self.busyMessage = nil
                 guard didSave else {
-                    self.showBanner("Couldn't render loop.")
+                    self.showBanner("The loop could not be saved. Is the phone full?")
                     return
                 }
                 let take = Take(
@@ -415,12 +420,8 @@ public struct LoopsView: View {
                     noteSound: made.sound.rawValue
                 )
                 self.state.repository.addTake(take)
-                if currentIdea.bpm <= 0 {
-                    var updated = currentIdea
-                    updated.bpm = currentBpm
-                    self.state.repository.upsertIdea(updated)
-                }
-                self.showBanner("Added \(take.label) to mix")
+                self.state.repository.updateIdea(id: currentIdea.id) { if $0.bpm <= 0 { $0.bpm = currentBpm } }
+                self.showBanner("Added \(take.label) to the mix")
             }
         }
     }
@@ -470,6 +471,7 @@ public struct TypeChordsSheet: View {
 
                 TextField("Am F C G", text: $text)
                     .textFieldStyle(.roundedBorder)
+                    .accessibilityLabel(label)
                     .autocorrectionDisabled()
                     .textInputAutocapitalization(.never)
 

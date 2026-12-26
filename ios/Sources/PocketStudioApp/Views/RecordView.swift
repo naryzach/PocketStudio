@@ -10,31 +10,27 @@ import PocketStudioKit
 public struct RecordView: View {
     @EnvironmentObject var state: AppState
     @Environment(\.studioPalette) private var palette
-    @Environment(\.dismiss) private var dismiss
     @ObservedObject private var recorder: AudioRecorder
 
     let ideaId: String?
 
     @State private var backingEnabled: Bool = false
-    @State private var clickEnabled: Bool = false
-    @State private var countInEnabled: Bool = true
     @State private var showImporter: Bool = false
+    @State private var asksToDiscard: Bool = false
+    @State private var isPreparing: Bool = false
+    @State private var isDenied: Bool = false
     @State private var statusMessage: String? = nil
 
-    public init(ideaId: String? = nil, recorder: AudioRecorder? = nil) {
+    public init(ideaId: String? = nil, recorder: AudioRecorder) {
         self.ideaId = ideaId
-        self._recorder = ObservedObject(wrappedValue: recorder ?? AudioRecorder(hub: .shared))
+        self.recorder = recorder
     }
 
-    private var targetIdea: Idea? {
-        if let id = ideaId {
-            return state.repository.ideas.first(where: { $0.id == id && $0.deletedAt == nil })
-        }
-        return nil
-    }
+    private var targetIdea: Idea? { state.recordingTarget(ideaId) }
 
-    private var activeRecorder: AudioRecorder {
-        state.recorder
+    private var hasBacking: Bool {
+        guard let idea = targetIdea else { return false }
+        return state.repository.takes.contains { $0.ideaId == idea.id && $0.inMix }
     }
 
     private var effectiveBpm: Int {
@@ -42,13 +38,40 @@ public struct RecordView: View {
         return b > 0 ? b : state.settings.bpm
     }
 
+    private var isBusy: Bool { isPreparing || state.job != nil }
+
     public var body: some View {
+        // It scrolls when the phone is held sideways, or the text is large.
+        GeometryReader { space in
+            ScrollView {
+                content.frame(minHeight: space.size.height)
+            }
+        }
+        .background(palette.background.ignoresSafeArea())
+        .navigationTitle("Record")
+        .navigationBarTitleDisplayMode(.inline)
+        .fileImporter(isPresented: $showImporter, allowedContentTypes: [.audio]) { result in
+            handleImport(result)
+        }
+        .confirmationDialog("Discard this recording?", isPresented: $asksToDiscard, titleVisibility: .visible) {
+            Button("Discard", role: .destructive) {
+                recorder.cancel()
+                statusMessage = "Recording discarded."
+            }
+            Button("Keep recording", role: .cancel) {}
+        } message: {
+            Text("It can't be brought back.")
+        }
+        .onAppear { backingEnabled = hasBacking }
+    }
+
+    private var content: some View {
         VStack(spacing: 20) {
             if let idea = targetIdea {
                 HStack(spacing: 8) {
                     Image(systemName: "music.note.list")
                         .foregroundColor(palette.primary)
-                    Text("Adding layer to \(idea.title)")
+                    Text("Goes to \(idea.title)")
                         .font(.subheadline.weight(.semibold))
                         .foregroundColor(palette.onSurface)
                     Spacer()
@@ -64,9 +87,9 @@ public struct RecordView: View {
             Spacer()
 
             // Count-in or Elapsed Timer Display
-            if activeRecorder.countInLeft > 0 {
+            if recorder.countInLeft > 0 {
                 VStack(spacing: 6) {
-                    Text("\(activeRecorder.countInLeft)")
+                    Text("\(recorder.countInLeft)")
                         .font(.system(size: 76, weight: .bold, design: .rounded))
                         .foregroundColor(palette.record)
                     Text("Count-in · \(effectiveBpm) BPM")
@@ -75,19 +98,19 @@ public struct RecordView: View {
                 }
             } else {
                 VStack(spacing: 6) {
-                    Text(formatClockTenths(activeRecorder.elapsedMs))
+                    Text(formatClockTenths(recorder.elapsedMs))
                         .font(.system(size: 56, weight: .light, design: .monospaced))
-                        .foregroundColor(activeRecorder.isRecording ? palette.record : palette.onSurface)
+                        .foregroundColor(recorder.isRecording ? palette.record : palette.onSurface)
 
-                    if activeRecorder.clipped {
+                    if recorder.clipped {
                         Label("Input clipped — step back slightly", systemImage: "exclamationmark.triangle.fill")
                             .font(.caption.weight(.semibold))
                             .foregroundColor(palette.warn)
-                    } else if activeRecorder.isPaused {
+                    } else if recorder.isPaused {
                         Text("Paused")
                             .font(.subheadline.weight(.semibold))
                             .foregroundColor(palette.warn)
-                    } else if activeRecorder.isRecording {
+                    } else if recorder.isRecording {
                         Text("Recording lossless 16-bit WAV")
                             .font(.caption)
                             .foregroundColor(palette.onSurfaceVariant)
@@ -110,34 +133,44 @@ public struct RecordView: View {
                         .fill(palette.surfaceVariant)
                         .frame(height: 8)
                     Capsule()
-                        .fill(activeRecorder.clipped ? palette.record : (activeRecorder.level > 0.75 ? palette.warn : palette.primary))
-                        .frame(width: geo.size.width * CGFloat(min(1.0, activeRecorder.level)), height: 8)
-                        .animation(.linear(duration: 0.05), value: activeRecorder.level)
+                        .fill(recorder.clipped ? palette.record : (recorder.level > 0.75 ? palette.warn : palette.primary))
+                        .frame(width: geo.size.width * CGFloat(min(1.0, recorder.level)), height: 8)
+                        .animation(.linear(duration: 0.05), value: recorder.level)
                 }
             }
             .frame(height: 8)
             .padding(.horizontal, 36)
 
-            if let err = activeRecorder.errorMessage ?? statusMessage {
+            if isBusy {
+                JobRow(state.job ?? "Mixing the backing…")
+            }
+            if let err = recorder.errorMessage ?? statusMessage {
                 Text(err)
-                    .font(.caption.weight(.medium))
+                    .font(.footnote.weight(.medium))
                     .foregroundColor(palette.error)
                     .multilineTextAlignment(.center)
                     .padding(.horizontal, 24)
+            }
+            if isDenied {
+                Button("Open Settings") {
+                    if let url = URL(string: UIApplication.openSettingsURLString) { UIApplication.shared.open(url) }
+                }
+                .buttonStyle(.bordered)
             }
 
             Spacer()
 
             // Option chips before recording
-            if !activeRecorder.isRecording {
+            if !recorder.isRecording {
                 FlowLayout(horizontalSpacing: 8, verticalSpacing: 8) {
-                    StudioChip("Count-in", selected: countInEnabled, icon: countInEnabled ? "checkmark" : "timer") {
-                        countInEnabled.toggle()
+                    let countsIn = state.settings.metronome, clicks = state.settings.clickWhileRecording
+                    StudioChip("Count-in", selected: countsIn, icon: countsIn ? "checkmark" : "timer") {
+                        state.settingsStore.update { $0.metronome.toggle() }
                     }
-                    StudioChip("Click (\(effectiveBpm) BPM)", selected: clickEnabled, icon: "metronome") {
-                        clickEnabled.toggle()
+                    StudioChip("Click (\(effectiveBpm) BPM)", selected: clicks, icon: "metronome") {
+                        state.settingsStore.update { $0.clickWhileRecording.toggle() }
                     }
-                    if targetIdea != nil {
+                    if hasBacking {
                         StudioChip("Backing", selected: backingEnabled, icon: "headphones") {
                             backingEnabled.toggle()
                         }
@@ -147,14 +180,22 @@ public struct RecordView: View {
                     }
                 }
                 .padding(.horizontal, 16)
+                .disabled(isBusy)
+
+                if state.settings.clickWhileRecording || (hasBacking && backingEnabled) {
+                    Text("Use headphones, or the microphone records the \(hasBacking && backingEnabled ? "backing" : "click") too.")
+                        .font(.caption)
+                        .foregroundColor(palette.onSurfaceVariant)
+                        .multilineTextAlignment(.center)
+                        .padding(.horizontal, 24)
+                }
             }
 
             // Main Transport Controls
             HStack(spacing: 32) {
-                if activeRecorder.isRecording {
+                if recorder.isRecording {
                     Button {
-                        activeRecorder.cancel()
-                        statusMessage = "Recording discarded"
+                        if recorder.elapsedMs == 0 { recorder.cancel() } else { asksToDiscard = true }
                     } label: {
                         VStack(spacing: 4) {
                             Image(systemName: "xmark")
@@ -175,7 +216,7 @@ public struct RecordView: View {
 
                 // Big Record / Stop button
                 Button {
-                    if activeRecorder.isRecording {
+                    if recorder.isRecording {
                         stopAndSaveRecording()
                     } else {
                         startRecording()
@@ -186,7 +227,7 @@ public struct RecordView: View {
                             .stroke(palette.record, lineWidth: 4)
                             .frame(width: 84, height: 84)
 
-                        if activeRecorder.isRecording {
+                        if recorder.isRecording {
                             RoundedRectangle(cornerRadius: 8, style: .continuous)
                                 .fill(palette.record)
                                 .frame(width: 32, height: 32)
@@ -198,63 +239,50 @@ public struct RecordView: View {
                     }
                 }
                 .buttonStyle(.plain)
-                .accessibilityLabel(activeRecorder.isRecording ? "Stop and save recording" : "Start recording")
+                .accessibilityLabel(recorder.isRecording ? "Stop and save recording" : "Start recording")
+                .disabled(isBusy)
 
-                if activeRecorder.isRecording {
+                if recorder.isRecording {
                     Button {
-                        if activeRecorder.isPaused {
-                            activeRecorder.resume(bpm: effectiveBpm, clickWhileRecording: clickEnabled)
+                        if recorder.isPaused {
+                            recorder.resume()
                         } else {
-                            activeRecorder.pause()
+                            recorder.pause()
                         }
                     } label: {
                         VStack(spacing: 4) {
-                            Image(systemName: activeRecorder.isPaused ? "play.fill" : "pause.fill")
+                            Image(systemName: recorder.isPaused ? "play.fill" : "pause.fill")
                                 .font(.title3.weight(.semibold))
                                 .frame(width: 50, height: 50)
                                 .background(palette.surfaceContainerHigh)
                                 .foregroundColor(palette.onSurface)
                                 .clipShape(SwiftUI.Circle())
-                            Text(activeRecorder.isPaused ? "Resume" : "Pause")
+                            Text(recorder.isPaused ? "Resume" : "Pause")
                                 .font(.caption2)
                                 .foregroundColor(palette.onSurfaceVariant)
                         }
                     }
                     .buttonStyle(.plain)
+                    .disabled(recorder.countInLeft > 0)
                 } else {
                     Color.clear.frame(width: 50, height: 50)
                 }
             }
             .padding(.bottom, 32)
         }
-        .background(palette.background.ignoresSafeArea())
-        .navigationTitle("Record")
-        .navigationBarTitleDisplayMode(.inline)
-        .fileImporter(isPresented: $showImporter, allowedContentTypes: [.audio]) { result in
-            handleImport(result)
-        }
-        .onAppear {
-            clickEnabled = state.settings.metronome
-            countInEnabled = state.settings.countInBeats > 0 && state.settings.metronome
-            backingEnabled = targetIdea != nil
-        }
-        .onDisappear {
-            #if os(iOS)
-            UIApplication.shared.isIdleTimerDisabled = false
-            #endif
-        }
+        .frame(maxWidth: .infinity)
     }
 
     private var liveWaveformView: some View {
         let barCount = 48
-        let recent = activeRecorder.recentPeaks
+        let recent = recorder.recentPeaks
         return HStack(alignment: .center, spacing: 3) {
             ForEach(0..<barCount, id: \.self) { i in
                 let offset = recent.count - barCount + i
                 let amp: CGFloat = (offset >= 0 && offset < recent.count) ? CGFloat(recent[offset]) : 0.05
                 let h = max(6, amp * 82)
                 Capsule()
-                    .fill(activeRecorder.isRecording ? palette.record : palette.wave)
+                    .fill(recorder.isRecording ? palette.record : palette.wave)
                     .frame(maxWidth: .infinity)
                     .frame(height: h)
             }
@@ -264,130 +292,80 @@ public struct RecordView: View {
         .padding(.vertical, 10)
         .background(palette.surfaceContainerLow)
         .clipShape(RoundedRectangle(cornerRadius: StudioRadius.md, style: .continuous))
+        .accessibilityHidden(true)
     }
 
     private func startRecording() {
         TakePlayer.shared.stop()
+        SoundPreview.shared.stopAll()
         statusMessage = nil
-        #if os(iOS)
-        if state.settings.keepScreenOn {
-            UIApplication.shared.isIdleTimerDisabled = true
-        }
-        #endif
-
-        let fileName = "take_\(UUID().uuidString).wav"
-        let url = state.repository.audioFileURL(fileName: fileName)
-        let ciBeats = countInEnabled ? max(1, state.settings.countInBeats) : 0
-
-        if backingEnabled, let idea = targetIdea {
-            let mixTakes = state.repository.takes.filter { $0.ideaId == idea.id && $0.inMix }
-            if !mixTakes.isEmpty {
-                let backingURL = FileManager.default.temporaryDirectory.appendingPathComponent("rec_backing_\(idea.id).wav")
-                let sources = mixTakes.map { t in
-                    MixSource(
-                        url: state.repository.audioFileURL(fileName: t.fileName),
-                        volume: t.volume, pan: t.pan, offsetMs: t.offsetMs,
-                        bassDb: t.bass, trebleDb: t.treble, reverbPercent: t.reverb
-                    )
-                }
-                let tone = MixTone(masterPercent: idea.mixMaster, bassDb: idea.mixBass, trebleDb: idea.mixTreble)
-                let reverb = idea.reverb
-                Task.detached(priority: .userInitiated) {
-                    let ok = Mixdown.render(sources: sources, outURL: backingURL, reverbPercent: reverb, tone: tone)
-                    await MainActor.run {
-                        self.activeRecorder.start(
-                            to: url,
-                            countInBeats: ciBeats,
-                            bpm: self.effectiveBpm,
-                            clickWhileRecording: self.clickEnabled,
-                            backingURL: ok ? backingURL : nil
-                        )
-                    }
-                }
+        isDenied = false
+        AudioMicHub.shared.askPermission { granted in
+            guard granted else {
+                statusMessage = AudioMicHub.deniedMessage
+                isDenied = true
                 return
             }
+            prepareBacking { begin(backing: $0) }
         }
+    }
 
-        activeRecorder.start(
-            to: url,
-            countInBeats: ciBeats,
+    private func begin(backing: URL?) {
+        let settings = state.settings
+        state.startRecording(
+            ideaId: targetIdea?.id,
+            countInBeats: settings.metronome ? (settings.countInBeats > 0 ? settings.countInBeats : 4) : 0,
             bpm: effectiveBpm,
-            clickWhileRecording: clickEnabled,
-            backingURL: nil
+            click: settings.clickWhileRecording,
+            backing: backing
         )
+    }
+
+    /// Mixes what is there already, to play along with.
+    private func prepareBacking(_ done: @escaping @MainActor (URL?) -> Void) {
+        guard backingEnabled, hasBacking, let idea = targetIdea else { return done(nil) }
+        isPreparing = true
+        Task {
+            let file = await state.render(state.mixSources(of: idea.id), of: idea, as: "rec_backing")
+            isPreparing = false
+            if file == nil { statusMessage = "The backing could not be mixed, so you record without it." }
+            done(file)
+        }
     }
 
     private func stopAndSaveRecording() {
-        #if os(iOS)
-        UIApplication.shared.isIdleTimerDisabled = false
-        #endif
-        guard let captured = activeRecorder.stop() else {
+        guard let saved = state.finishRecording() else {
             statusMessage = "Nothing was recorded."
             return
         }
+        show(saved)
+    }
 
-        let destinationIdea: Idea
-        if let existing = targetIdea {
-            destinationIdea = existing
-        } else {
-            destinationIdea = state.createNewIdea()
-        }
-
-        let takeCount = state.repository.takes.filter { $0.ideaId == destinationIdea.id }.count + 1
-        let sizeBytes = (try? FileManager.default.attributesOfItem(atPath: captured.url.path)[.size] as? NSNumber)?.int64Value ?? 0
-        let take = Take(
-            ideaId: destinationIdea.id,
-            fileName: captured.url.lastPathComponent,
-            label: "Take \(takeCount)",
-            durationMs: captured.durationMs,
-            sizeBytes: sizeBytes,
-            sampleRate: captured.sampleRate,
-            channels: captured.channels,
-            peaks: StudioRepository.encodePeaks(captured.peaks),
-            clipped: captured.clipped,
-            volume: 1.0,
-            inMix: true,
-            offsetMs: backingEnabled ? -state.settings.latencyMs : 0
-        )
-        state.repository.addTake(take)
-
-        if ideaId != nil {
-            state.pop()
-        } else {
-            state.navPath = [.idea(destinationIdea.id)]
-        }
+    /// Goes to the session, or back to it when this screen was opened from there.
+    private func show(_ idea: String) {
+        if ideaId == idea { state.pop() } else { state.navPath = [.idea(idea)] }
     }
 
     private func handleImport(_ result: Result<URL, Error>) {
-        guard case .success(let sourceURL) = result else { return }
-        let fileName = "import_\(UUID().uuidString).wav"
-        let destURL = state.repository.audioFileURL(fileName: fileName)
-        guard let imported = AudioRecorder.importAudioFile(from: sourceURL, to: destURL) else {
-            statusMessage = "Couldn't import that audio file."
-            return
-        }
-
-        let destinationIdea = targetIdea ?? state.createNewIdea()
-        let baseName = sourceURL.deletingPathExtension().lastPathComponent
-        let sizeBytes = (try? FileManager.default.attributesOfItem(atPath: imported.url.path)[.size] as? NSNumber)?.int64Value ?? 0
-        let take = Take(
-            ideaId: destinationIdea.id,
-            fileName: fileName,
-            label: baseName.isEmpty ? "Imported" : baseName,
-            durationMs: imported.durationMs,
-            sizeBytes: sizeBytes,
-            sampleRate: imported.sampleRate,
-            channels: imported.channels,
-            peaks: StudioRepository.encodePeaks(imported.peaks),
-            clipped: imported.clipped,
-            inMix: true
-        )
-        state.repository.addTake(take)
-
-        if ideaId != nil {
-            state.pop()
-        } else {
-            state.navPath = [.idea(destinationIdea.id)]
+        guard case .success(let source) = result else { return }
+        statusMessage = nil
+        let target = state.repository.audioFileURL(fileName: "import_\(UUID().uuidString).wav")
+        let name = source.deletingPathExtension().lastPathComponent
+        let goesTo = targetIdea?.id
+        Task {
+            do {
+                let imported = try await state.run("Importing \(name)…") { _ in
+                    guard let audio = AudioRecorder.importAudioFile(from: source, to: target) else {
+                        throw BackupError.failed("That file can't be imported. It has no sound the phone can read, or the phone is full.")
+                    }
+                    return audio
+                }
+                let idea = goesTo ?? state.createNewIdea().id
+                state.addTake(imported, to: idea, label: name.isEmpty ? "Imported" : name)
+                show(idea)
+            } catch {
+                statusMessage = error.localizedDescription
+            }
         }
     }
 }

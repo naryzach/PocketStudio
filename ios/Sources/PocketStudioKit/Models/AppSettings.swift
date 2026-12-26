@@ -35,28 +35,49 @@ public enum AutoBackup: String, CaseIterable, Codable, Identifiable, Sendable {
 public struct FolderTarget: Codable, Equatable, Sendable {
     public var enabled: Bool
     public var path: String
+    /// The permission to use a folder from the Files app, which also survives a restart.
+    public var bookmark: Data?
     public var label: String
     public var lastAt: Int64
     public var lastOk: Bool
     public var lastMessage: String
+    /// Tells whether anything changed since the last backup there.
+    public var lastFingerprint: String
 
     public init(
         enabled: Bool = false,
         path: String = "",
+        bookmark: Data? = nil,
         label: String = "",
         lastAt: Int64 = 0,
         lastOk: Bool = false,
-        lastMessage: String = ""
+        lastMessage: String = "",
+        lastFingerprint: String = ""
     ) {
         self.enabled = enabled
         self.path = path
+        self.bookmark = bookmark
         self.label = label
         self.lastAt = lastAt
         self.lastOk = lastOk
         self.lastMessage = lastMessage
+        self.lastFingerprint = lastFingerprint
     }
 
-    public var isActive: Bool { enabled && !path.isEmpty }
+    public init(from decoder: Decoder) throws {
+        let c = try decoder.container(keyedBy: CodingKeys.self)
+        enabled = c.value(.enabled, or: false)
+        path = c.value(.path, or: "")
+        bookmark = c.optional(.bookmark)
+        label = c.value(.label, or: "")
+        lastAt = c.value(.lastAt, or: 0)
+        lastOk = c.value(.lastOk, or: false)
+        lastMessage = c.value(.lastMessage, or: "")
+        lastFingerprint = c.value(.lastFingerprint, or: "")
+    }
+
+    public var isSetUp: Bool { bookmark != nil || !path.isEmpty }
+    public var isActive: Bool { enabled && isSetUp }
 }
 
 public struct WebDavTarget: Codable, Equatable, Sendable {
@@ -64,29 +85,51 @@ public struct WebDavTarget: Codable, Equatable, Sendable {
     public var url: String
     public var user: String
     public var folder: String
+    /// The fingerprint of a certificate the user looked at and accepted.
+    public var trustedCertSha256: String
     public var lastAt: Int64
     public var lastOk: Bool
     public var lastMessage: String
+    /// Tells whether anything changed since the last backup there.
+    public var lastFingerprint: String
 
     public init(
         enabled: Bool = false,
         url: String = "",
         user: String = "",
         folder: String = "PocketStudio",
+        trustedCertSha256: String = "",
         lastAt: Int64 = 0,
         lastOk: Bool = false,
-        lastMessage: String = ""
+        lastMessage: String = "",
+        lastFingerprint: String = ""
     ) {
         self.enabled = enabled
         self.url = url
         self.user = user
         self.folder = folder
+        self.trustedCertSha256 = trustedCertSha256
         self.lastAt = lastAt
         self.lastOk = lastOk
         self.lastMessage = lastMessage
+        self.lastFingerprint = lastFingerprint
     }
 
-    public var isActive: Bool { enabled && !url.isEmpty }
+    public init(from decoder: Decoder) throws {
+        let c = try decoder.container(keyedBy: CodingKeys.self)
+        enabled = c.value(.enabled, or: false)
+        url = c.value(.url, or: "")
+        user = c.value(.user, or: "")
+        folder = c.value(.folder, or: "PocketStudio")
+        trustedCertSha256 = c.value(.trustedCertSha256, or: "")
+        lastAt = c.value(.lastAt, or: 0)
+        lastOk = c.value(.lastOk, or: false)
+        lastMessage = c.value(.lastMessage, or: "")
+        lastFingerprint = c.value(.lastFingerprint, or: "")
+    }
+
+    public var isSetUp: Bool { !url.isEmpty }
+    public var isActive: Bool { enabled && isSetUp }
 }
 
 public struct PadSettings: Codable, Equatable, Sendable {
@@ -114,6 +157,18 @@ public struct PadSettings: Codable, Equatable, Sendable {
         self.snap = snap
         self.repeatRate = repeatRate
         self.dynamics = dynamics
+    }
+
+    public init(from decoder: Decoder) throws {
+        let c = try decoder.container(keyedBy: CodingKeys.self)
+        let fresh = PadSettings()
+        bank = c.value(.bank, or: fresh.bank)
+        chordSound = c.value(.chordSound, or: fresh.chordSound)
+        noteSound = c.value(.noteSound, or: fresh.noteSound)
+        click = c.value(.click, or: fresh.click)
+        snap = c.value(.snap, or: fresh.snap)
+        repeatRate = c.value(.repeatRate, or: fresh.repeatRate)
+        dynamics = c.value(.dynamics, or: fresh.dynamics)
     }
 }
 
@@ -187,6 +242,37 @@ public struct AppSettings: Codable, Equatable, Sendable {
         self.wifiOnly = wifiOnly
         self.folder = folder
         self.webDav = webDav
+    }
+
+    /// A setting that is missing or unknown gets its usual value, and the others stay as they are.
+    public init(from decoder: Decoder) throws {
+        let c = try decoder.container(keyedBy: CodingKeys.self)
+        let fresh = AppSettings()
+        theme = c.value(.theme, or: fresh.theme)
+        sampleRate = c.value(.sampleRate, or: fresh.sampleRate)
+        bpm = c.value(.bpm, or: fresh.bpm)
+        metronome = c.value(.metronome, or: fresh.metronome)
+        countInBeats = c.value(.countInBeats, or: fresh.countInBeats)
+        clickWhileRecording = c.value(.clickWhileRecording, or: fresh.clickWhileRecording)
+        clickSyncMs = c.value(.clickSyncMs, or: fresh.clickSyncMs)
+        scrollSpeed = c.value(.scrollSpeed, or: fresh.scrollSpeed)
+        latencyMs = c.value(.latencyMs, or: fresh.latencyMs)
+        tuningId = c.value(.tuningId, or: fresh.tuningId)
+        lastStringTuningId = c.value(.lastStringTuningId, or: fresh.lastStringTuningId)
+        tunerMarkTuned = c.value(.tunerMarkTuned, or: fresh.tunerMarkTuned)
+        keySound = c.value(.keySound, or: fresh.keySound)
+        showNotesOnKeys = c.value(.showNotesOnKeys, or: fresh.showNotesOnKeys)
+        keepScreenOn = c.value(.keepScreenOn, or: fresh.keepScreenOn)
+        theoryKey = c.value(.theoryKey, or: fresh.theoryKey)
+        progression = c.value(.progression, or: fresh.progression)
+        pads = c.value(.pads, or: fresh.pads)
+        autoBackup = c.value(.autoBackup, or: fresh.autoBackup)
+        wifiOnly = c.value(.wifiOnly, or: fresh.wifiOnly)
+        folder = c.value(.folder, or: fresh.folder)
+        webDav = c.value(.webDav, or: fresh.webDav)
+        bpm = max(30, min(300, bpm))
+        countInBeats = max(0, min(16, countInBeats))
+        latencyMs = max(-1_000, min(1_000, latencyMs))
     }
 
     public var anyBackupActive: Bool { folder.isActive || webDav.isActive }

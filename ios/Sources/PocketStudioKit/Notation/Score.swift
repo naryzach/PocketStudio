@@ -30,6 +30,14 @@ public struct ScoreEvent: Codable, Equatable, Sendable {
         self.notes = notes
     }
 
+    /// The Android app leaves out what has its usual value, here and in the two below.
+    public init(from decoder: Decoder) throws {
+        let c = try decoder.container(keyedBy: CodingKeys.self)
+        at = try c.decode(Int.self, forKey: .at)
+        len = try c.decode(Int.self, forKey: .len)
+        notes = try c.decodeIfPresent([ScoreNote].self, forKey: .notes) ?? []
+    }
+
     public var isRest: Bool { notes.isEmpty }
     public var end: Int { at + len }
 }
@@ -62,6 +70,12 @@ public struct ScoreBar: Codable, Equatable, Sendable {
         self.bass = bass
     }
 
+    public init(from decoder: Decoder) throws {
+        let c = try decoder.container(keyedBy: CodingKeys.self)
+        treble = try c.decodeIfPresent([ScoreEvent].self, forKey: .treble) ?? []
+        bass = try c.decodeIfPresent([ScoreEvent].self, forKey: .bass) ?? []
+    }
+
     public func of(_ staff: Staff) -> [ScoreEvent] {
         return staff == .treble ? treble : bass
     }
@@ -82,6 +96,14 @@ public struct Score: Codable, Equatable, Sendable {
         self.den = den
         self.fifths = fifths
         self.bars = bars
+    }
+
+    public init(from decoder: Decoder) throws {
+        let c = try decoder.container(keyedBy: CodingKeys.self)
+        num = try c.decodeIfPresent(Int.self, forKey: .num) ?? 4
+        den = try c.decodeIfPresent(Int.self, forKey: .den) ?? 4
+        fifths = try c.decodeIfPresent(Int.self, forKey: .fifths) ?? 0
+        bars = try c.decodeIfPresent([ScoreBar].self, forKey: .bars) ?? []
     }
 
     public var barLen: Int { num * 16 / den }

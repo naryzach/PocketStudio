@@ -63,6 +63,11 @@ public struct ChordShape: Equatable, Hashable, Sendable {
     }
 }
 
+public extension CustomChord {
+    /// Nil when what is stored is not a fingering for six strings.
+    var shape: ChordShape? { ChordShape.fromText(frets).map { ChordShape(frets: $0.frets, baseFret: max(1, min(15, baseFret))) } }
+}
+
 public enum ChordShapes {
     private static let sharpNames = ["C", "C#", "D", "D#", "E", "F", "F#", "G", "G#", "A", "A#", "B"]
 
@@ -84,6 +89,14 @@ public enum ChordShapes {
 
     public static func isOpen(_ chord: String) -> Bool {
         return ChordVoicings.openShape(chord) != nil
+    }
+
+    /// The user's own fingerings of a chord first, then the ready-made ones from the open position up the neck.
+    public static func voicings(_ chord: String, custom: [CustomChord]) -> [ChordShape] {
+        let name = canonicalName(chord)
+        var shapes = name == nil ? [] : custom.filter { canonicalName($0.name) == name }.compactMap(\.shape)
+        for shape in ChordVoicings.of(chord) where !shapes.contains(shape) { shapes.append(shape) }
+        return shapes
     }
 
     public static func shape(_ chord: String) -> ChordShape? {

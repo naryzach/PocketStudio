@@ -10,6 +10,14 @@ public struct MainTabView: View {
     public init() {}
 
     public var body: some View {
+        screens
+            .alert(item: $state.notice) { notice in
+                Alert(title: Text(notice.title), message: Text(notice.message), dismissButton: .default(Text("OK")))
+            }
+    }
+
+    @ViewBuilder
+    private var screens: some View {
         if state.showStudioDirectly {
             NavigationStack(path: $state.navPath) {
                 StudioView(initialIdeaId: state.activeIdea?.id)
@@ -17,20 +25,23 @@ public struct MainTabView: View {
             }
             .background(palette.background.ignoresSafeArea())
         } else {
-            ZStack(alignment: .bottom) {
-                NavigationStack(path: $state.navPath) {
-                    rootTabContent
-                        .padding(.bottom, state.isShowingBottomBar ? 78 : 0)
-                        .background(palette.background.ignoresSafeArea())
-                        .navigationDestination(for: AppRoute.self, destination: routeDestination)
-                }
-
-                if state.isShowingBottomBar {
-                    studioBottomBarOverlay
-                        .transition(.move(edge: .bottom).combined(with: .opacity))
-                }
+            NavigationStack(path: $state.navPath) {
+                rootTabContent
+                    .padding(.bottom, state.isShowingBottomBar ? 78 : 0)
+                    .background(palette.background.ignoresSafeArea())
+                    .navigationDestination(for: AppRoute.self, destination: routeDestination)
             }
-            .ignoresSafeArea(.keyboard, edges: .bottom)
+            .overlay {
+                // Only the bar stays behind the keyboard. What is written on the screens has to move out of its way.
+                VStack(spacing: 0) {
+                    Spacer(minLength: 0)
+                    if state.isShowingBottomBar {
+                        studioBottomBarOverlay
+                            .transition(.move(edge: .bottom).combined(with: .opacity))
+                    }
+                }
+                .ignoresSafeArea(.keyboard, edges: .bottom)
+            }
             .background(palette.background.ignoresSafeArea())
         }
     }
@@ -57,7 +68,7 @@ public struct MainTabView: View {
         case .studio(let id, let songBuilder):
             StudioView(initialIdeaId: id, isSongBuilder: songBuilder)
         case .record(let ideaId):
-            RecordView(ideaId: ideaId)
+            RecordView(ideaId: ideaId, recorder: state.recorder)
         case .piano(let id):
             InstrumentView(ideaId: id)
         case .pads(let id):
@@ -68,6 +79,8 @@ public struct MainTabView: View {
             MidiEditorView(takeId: takeId)
         case .settings:
             SettingsView()
+        case .backup:
+            BackupView()
         case .trash:
             TrashView()
         case .midiController:
@@ -152,7 +165,10 @@ public struct MainTabView: View {
             }
             .frame(maxWidth: .infinity, maxHeight: .infinity)
             .contentShape(Rectangle())
+            .accessibilityElement(children: .ignore)
+            .accessibilityLabel(tab.label)
         }
         .buttonStyle(.plain)
+        .accessibilityAddTraits(selected ? .isSelected : [])
     }
 }

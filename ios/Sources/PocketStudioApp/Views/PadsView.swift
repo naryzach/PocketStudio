@@ -3,11 +3,11 @@ import SwiftUI
 import PocketStudioKit
 #endif
 
-/// 16-Pad Grid instrument matching Android v0.4.0 `PadsScreen.kt` + `PadGrid.kt` + MIDI Out chip.
+/// Sixteen pads for drums, chords or notes, to record into a session.
 public struct PadsView: View {
     @EnvironmentObject var state: AppState
     @Environment(\.studioPalette) private var palette
-    @ObservedObject private var synth: LiveSynth
+    @StateObject private var synth = LiveSynth()
     @ObservedObject private var midi = MidiOutputEngine.shared
 
     let ideaId: String
@@ -26,22 +26,23 @@ public struct PadsView: View {
     @State private var dynamics: Bool = true
     @State private var bpm: Int = 100
 
-    @State private var downPads: Set<Int> = []
+    /// The pads that are held, and what each of them plays: the notes may be others by the time it is let go.
+    @State private var held: [Int: Sounding] = [:]
     @State private var lastPad: Pads.Pad? = nil
     @State private var showTypeChords: Bool = false
     @State private var showTempoSheet: Bool = false
-    @State private var showMidiOut: Bool = false
+    @State private var isSaving = false
     @State private var bannerMessage: String? = nil
     @State private var initialized: Bool = false
 
-    public init(ideaId: String, synth: LiveSynth? = nil) {
-        self.ideaId = ideaId
-        self._synth = ObservedObject(wrappedValue: synth ?? LiveSynth())
+    private struct Sounding {
+        let notes: [Int]
+        let channel: Int
     }
 
-    private var idea: Idea? {
-        state.repository.ideas.first(where: { $0.id == ideaId })
-    }
+    public init(ideaId: String) { self.ideaId = ideaId }
+
+    private var idea: Idea? { state.repository.idea(id: ideaId) }
 
     private var musicKey: MusicKey {
         if let raw = idea?.musicalKey, let k = MusicKey.parse(raw) { return k }
@@ -103,7 +104,7 @@ public struct PadsView: View {
 
                         PadGridView(
                             pads: pads,
-                            down: downPads,
+                            down: Set(held.keys),
                             dynamics: dynamics,
                             onDown: padDown,
                             onUp: padUp
@@ -117,7 +118,7 @@ public struct PadsView: View {
                         padWindow(compact: false)
                         PadGridView(
                             pads: pads,
-                            down: downPads,
+                            down: Set(held.keys),
                             dynamics: dynamics,
                             onDown: padDown,
                             onUp: padUp
@@ -134,22 +135,7 @@ public struct PadsView: View {
         .navigationBarTitleDisplayMode(.inline)
         .toolbar {
             ToolbarItem(placement: .navigationBarTrailing) {
-                Button {
-                    showMidiOut = true
-                } label: {
-                    HStack(spacing: 4) {
-                        SwiftUI.Circle()
-                            .fill(midi.wifiConnected || !midi.coreMidiDestinations.isEmpty ? palette.good : palette.onSurfaceVariant.opacity(0.5))
-                            .frame(width: 7, height: 7)
-                        Text("MIDI Out")
-                            .font(.caption.weight(.semibold))
-                    }
-                    .padding(.horizontal, 8)
-                    .padding(.vertical, 4)
-                    .background(palette.surfaceContainerHigh)
-                    .clipShape(Capsule())
-                }
-                .buttonStyle(.plain)
+                MidiOutButton()
             }
         }
         .overlay(alignment: .bottom) {
@@ -163,6 +149,7 @@ public struct PadsView: View {
                     .clipShape(Capsule())
                     .padding(.bottom, 16)
                     .transition(.move(edge: .bottom).combined(with: .opacity))
+                    .allowsHitTesting(false)
             }
         }
         .sheet(isPresented: $showTypeChords) {
@@ -176,11 +163,6 @@ public struct PadsView: View {
         .sheet(isPresented: $showTempoSheet) {
             PadTempoSheet(bpm: bpm, sessionBpm: idea?.bpm ?? 0) { newBpm in
                 bpm = newBpm
-            }
-        }
-        .sheet(isPresented: $showMidiOut) {
-            NavigationStack {
-                MidiControllerView()
             }
         }
         .onAppear {
@@ -201,13 +183,13 @@ public struct PadsView: View {
                 chordOption = ChordOption(label: "The chords of \(musicKey.name)", chords: [])
             }
             TakePlayer.shared.stop()
+            SoundPreview.shared.stopTune()
             synth.sound = activeSound
             synth.start()
             prepareBacking()
         }
         .onChange(of: bank) { newBank in
-            synth.releaseAll()
-            downPads.removeAll()
+            letGo()
             synth.sound = activeSound
             state.settingsStore.update { $0.pads.bank = newBank }
         }
@@ -220,6 +202,7 @@ public struct PadsView: View {
             state.settingsStore.update { $0.pads.noteSound = newVal }
         }
         .onDisappear {
+            letGo()
             if synth.recording {
                 stopAndSaveRecording()
             }
@@ -242,6 +225,7 @@ public struct PadsView: View {
                     .clipShape(SwiftUI.Circle())
             }
             .disabled(!synth.hasBacking || synth.recording)
+            .accessibilityLabel(synth.backingPlaying ? "Pause the session" : "Play the session")
 
             Button {
                 if synth.recording {
@@ -250,24 +234,27 @@ public struct PadsView: View {
                     startRecording()
                 }
             } label: {
-                Image(systemName: synth.recording ? "stop.fill" : "mic.fill")
+                Image(systemName: synth.recording ? "stop.fill" : "record.circle")
                     .font(.system(size: 17, weight: .semibold))
                     .foregroundColor(palette.onRecord)
                     .frame(width: 42, height: 42)
                     .background(palette.record)
                     .clipShape(SwiftUI.Circle())
             }
+            .disabled(isSaving)
+            .accessibilityLabel(synth.recording ? "Stop recording" : "Record")
 
             VStack(alignment: .leading, spacing: 1) {
                 Text(counting ? "\(synth.countIn)" : (synth.recording ? formatClockTenths(synth.recordedMs) : formatClock(synth.backingMs)))
                     .font(.headline.monospacedDigit())
                     .foregroundColor(synth.recording ? palette.record : palette.onSurface)
-                Text(counting ? "Count-in" : (synth.recording ? "Recording" : (synth.hasBacking ? "Backing ready" : "No backing")))
-                    .font(.caption2)
+                Text(counting ? "Count-in" : (synth.recording ? "Recording" : isSaving ? "Saving…" : (synth.hasBacking ? "With the session" : "Nothing to play along with")))
+                    .font(.caption)
                     .foregroundColor(palette.onSurfaceVariant)
+                    .lineLimit(2)
             }
 
-            Spacer()
+            Spacer(minLength: 4)
 
             Button {
                 showTempoSheet = true
@@ -275,9 +262,10 @@ public struct PadsView: View {
                 let sBpm = idea?.bpm ?? 0
                 let suffix = (sBpm > 0 && sBpm != bpm) ? " (session \(sBpm))" : ""
                 Text("\(bpm) BPM\(suffix)")
-                    .font(.caption.weight(.semibold))
+                    .font(.subheadline.weight(.semibold))
+                    .lineLimit(1)
                     .padding(.horizontal, 10)
-                    .padding(.vertical, 6)
+                    .frame(minHeight: 36)
                     .background(palette.surfaceContainerHigh)
                     .foregroundColor(palette.onSurface)
                     .clipShape(RoundedRectangle(cornerRadius: StudioRadius.sm, style: .continuous))
@@ -287,6 +275,11 @@ public struct PadsView: View {
         }
         .padding(.horizontal, 14)
         .padding(.top, 6)
+        .overlay(alignment: .bottom) {
+            if let problem = synth.failed {
+                Text(problem).font(.caption).foregroundColor(palette.error).offset(y: 14)
+            }
+        }
     }
 
     // MARK: - Controls
@@ -311,7 +304,7 @@ public struct PadsView: View {
                             }
                         }
                         Divider()
-                        Button("Type your own...") { showTypeChords = true }
+                        Button("Type your own…") { showTypeChords = true }
                     } label: {
                         chipLabel(chordOption.label, trailing: "chevron.down")
                     }
@@ -354,10 +347,11 @@ public struct PadsView: View {
                             if octave > 0 { octave -= 1 }
                         } label: {
                             Image(systemName: "chevron.down")
-                                .frame(width: 28, height: 28)
+                                .frame(width: 34, height: 34)
                                 .background(palette.surfaceContainerHigh)
                                 .clipShape(SwiftUI.Circle())
                         }
+                        .accessibilityLabel("Octave down")
                         .disabled(synth.recording || octave <= 0)
 
                         if let lo = allMidis.min(), let hi = allMidis.max() {
@@ -371,10 +365,11 @@ public struct PadsView: View {
                             if octave < maxOct { octave += 1 }
                         } label: {
                             Image(systemName: "chevron.up")
-                                .frame(width: 28, height: 28)
+                                .frame(width: 34, height: 34)
                                 .background(palette.surfaceContainerHigh)
                                 .clipShape(SwiftUI.Circle())
                         }
+                        .accessibilityLabel("Octave up")
                         .disabled(synth.recording || octave >= Pads.highestOctave(tonic: tonic, scale: activeScale))
                     }
                 }
@@ -441,13 +436,13 @@ public struct PadsView: View {
     private func chipLabel(_ text: String, trailing: String) -> some View {
         HStack(spacing: 4) {
             Text(text)
-                .font(.caption.weight(.medium))
+                .font(.subheadline.weight(.medium))
                 .lineLimit(1)
             Image(systemName: trailing)
                 .font(.caption2)
         }
-        .padding(.horizontal, 10)
-        .padding(.vertical, 6)
+        .padding(.horizontal, 12)
+        .padding(.vertical, 7)
         .background(palette.surfaceContainerHigh)
         .foregroundColor(palette.onSurface)
         .clipShape(RoundedRectangle(cornerRadius: StudioRadius.sm, style: .continuous))
@@ -464,7 +459,7 @@ public struct PadsView: View {
         } else {
             keysText = bank.blurb
         }
-        let accentColor = !downPads.isEmpty ? palette.primary : palette.onSurfaceVariant
+        let accentColor = !held.isEmpty ? palette.primary : palette.onSurfaceVariant
         return Group {
             if compact {
                 HStack(spacing: 10) {
@@ -501,60 +496,41 @@ public struct PadsView: View {
         .padding(.horizontal, 14)
     }
 
-    // MARK: - Pad Events
+    // MARK: - Playing
     private func padDown(index: Int, velocity: Float) {
-        guard index >= 0, index < pads.count, let pad = pads[index] else { return }
-        downPads.insert(index)
+        guard pads.indices.contains(index), let pad = pads[index], held[index] == nil else { return }
+        let sounding = Sounding(notes: pad.midis, channel: bank == .drums ? 10 : midi.channel)
+        held[index] = sounding
         lastPad = pad
         let rep = Pads.periodMs(bpm: bpm, perBeat: repeatPerBeat)
-        let ch = bank == .drums ? 10 : midi.channel
         let midiVel = max(1, min(127, Int(velocity * 127.0)))
-        for m in pad.midis {
-            if !midi.muteLocalAudio {
-                synth.noteOn(midi: m, velocity: velocity, repeatMs: rep)
-            }
-            midi.sendNoteOn(note: m, velocity: midiVel, channel: ch)
+        for note in sounding.notes {
+            if !midi.muteLocalAudio { synth.noteOn(midi: note, velocity: velocity, repeatMs: rep) }
+            midi.sendNoteOn(note: note, velocity: midiVel, channel: sounding.channel)
         }
     }
 
     private func padUp(index: Int) {
-        guard downPads.contains(index) else { return }
-        downPads.remove(index)
-        guard index >= 0, index < pads.count, let pad = pads[index] else { return }
-        let ch = bank == .drums ? 10 : midi.channel
-        for m in pad.midis {
-            synth.noteOff(midi: m)
-            midi.sendNoteOff(note: m, channel: ch)
+        guard let sounding = held.removeValue(forKey: index) else { return }
+        for note in sounding.notes {
+            // Another pad that is still held may play the same note.
+            guard !held.values.contains(where: { $0.channel == sounding.channel && $0.notes.contains(note) }) else { continue }
+            synth.noteOff(midi: note)
+            midi.sendNoteOff(note: note, channel: sounding.channel)
         }
     }
 
-    // MARK: - Backing & Recording
+    private func letGo() {
+        for index in held.keys { padUp(index: index) }
+        synth.releaseAll()
+    }
+
+    // MARK: - Backing and recording
     private func prepareBacking() {
-        guard let idea = idea else { return }
-        let mixTakes = state.repository.takes.filter { $0.ideaId == idea.id && $0.inMix }
-        guard !mixTakes.isEmpty else {
-            synth.loadBacking(url: nil)
-            return
-        }
-        let sources = mixTakes.map { t in
-            MixSource(
-                url: state.repository.audioFileURL(fileName: t.fileName),
-                volume: t.volume,
-                pan: t.pan,
-                offsetMs: t.offsetMs,
-                bassDb: t.bass,
-                trebleDb: t.treble,
-                reverbPercent: t.reverb
-            )
-        }
-        let outURL = FileManager.default.temporaryDirectory.appendingPathComponent("pads_backing_\(idea.id).wav")
-        let reverb = idea.reverb
-        let tone = MixTone(masterPercent: idea.mixMaster, bassDb: idea.mixBass, trebleDb: idea.mixTreble)
-        Task.detached(priority: .userInitiated) {
-            let ok = Mixdown.render(sources: sources, outURL: outURL, reverbPercent: reverb, tone: tone)
-            await MainActor.run {
-                self.synth.loadBacking(url: ok ? outURL : nil)
-            }
+        Task {
+            guard let idea else { return }
+            let mix = await state.render(state.mixSources(of: ideaId), of: idea, as: "pads_backing")
+            synth.loadBacking(url: mix)
         }
     }
 
@@ -565,7 +541,7 @@ public struct PadsView: View {
         let clickBpm = clickEnabled ? bpm : 0
         synth.sound = activeSound
         if !synth.startRecording(url: url, clickBpm: clickBpm, countInBeats: countIn) {
-            showBanner("Couldn't start pad recording.")
+            showBanner("The recording could not be started. Is the phone full?")
         }
     }
 
@@ -574,65 +550,51 @@ public struct PadsView: View {
         let rawNotes = synth.lastNotes
         guard !rawNotes.isEmpty else {
             try? FileManager.default.removeItem(at: url)
-            showBanner("Nothing was played.")
+            showBanner("Nothing was played, so nothing is saved.")
             return
         }
 
         let settled = Pads.settle(notes: rawNotes, bpm: bpm, perBeat: snapPerBeat)
         let sound = activeSound
-        let currentBpm = bpm
-        let currentBank = bank
-        let currentIdea = idea
+        let tempo = bpm
+        let label: String
+        switch bank {
+        case .drums: label = "Drum pads"
+        case .chords: label = "Chord pads"
+        case .notes: label = "\(sound.label) pads"
+        }
+        let lengthMs = Pads.wholeBarsMs(spanMs: Int64(MidiTools.lengthMs(settled)), bpm: tempo)
 
-        Task.detached(priority: .userInitiated) {
-            let spanMs = Int64(MidiTools.lengthMs(settled))
-            let barRoundedMs = Pads.wholeBarsMs(spanMs: spanMs, bpm: currentBpm)
-            let pcm = Synth.render(
-                events: MidiTools.toEvents(settled),
-                rate: Synth.rate,
-                tailSec: 0.8,
-                sound: sound,
-                lengthSec: Double(barRoundedMs) / 1000.0,
-                liveGain: MidiRender.liveGain
-            )
-            if let writer = try? WavWriter(url: url, sampleRate: Synth.rate, channels: 1) {
-                try? writer.write(samples: pcm)
-                try? writer.close()
-            }
-            let peaks = Wav.peaks(url: url, buckets: 128)
-            let sizeBytes = (try? FileManager.default.attributesOfItem(atPath: url.path)[.size] as? NSNumber)?.int64Value ?? 0
-
-            await MainActor.run {
-                guard let idea = currentIdea else { return }
-                let label: String
-                switch currentBank {
-                case .drums: label = "Drum pads"
-                case .chords: label = "Chord pads"
-                case .notes: label = "\(sound.label) pads"
-                }
-                let take = Take(
-                    ideaId: idea.id,
-                    fileName: url.lastPathComponent,
-                    label: label,
-                    durationMs: barRoundedMs,
-                    sizeBytes: sizeBytes,
-                    sampleRate: Synth.rate,
-                    channels: 1,
-                    peaks: StudioRepository.encodePeaks(peaks),
-                    volume: 1.0,
-                    inMix: true,
-                    notesJson: MidiCodec.encode(settled),
-                    noteSound: sound.rawValue
+        isSaving = true
+        Task {
+            // Written again from the notes, now that they are on the beat and fill whole bars.
+            let isWritten = await Task.detached(priority: .userInitiated) { () -> Bool in
+                let samples = Synth.render(
+                    events: MidiTools.toEvents(settled),
+                    rate: Synth.rate,
+                    tailSec: 0.8,
+                    sound: sound,
+                    lengthSec: Double(lengthMs) / 1000.0,
+                    liveGain: MidiRender.liveGain
                 )
-                self.state.repository.addTake(take)
-                if idea.bpm <= 0 {
-                    var updated = idea
-                    updated.bpm = currentBpm
-                    self.state.repository.upsertIdea(updated)
+                let new = url.appendingPathExtension("part")
+                do {
+                    let writer = try WavWriter(url: new, sampleRate: Synth.rate, channels: 1)
+                    try writer.write(samples: samples)
+                    try writer.close()
+                    _ = try FileManager.default.replaceItemAt(url, withItemAt: new)
+                    return true
+                } catch {
+                    try? FileManager.default.removeItem(at: new)
+                    return false
                 }
-                self.showBanner("Saved \(label) to session")
-                self.prepareBacking()
-            }
+            }.value
+            // If that fails, for instance on a full phone, what was recorded is still there, just as it was played.
+            await state.keepPlayed(url, notes: isWritten ? settled : rawNotes, sound: sound, label: label, lengthMs: isWritten ? lengthMs : nil, in: ideaId)
+            state.repository.updateIdea(id: ideaId) { if $0.bpm <= 0 { $0.bpm = tempo } }
+            isSaving = false
+            showBanner("Saved in the session as \(label)")
+            prepareBacking()
         }
     }
 
@@ -658,7 +620,7 @@ public struct PadsView: View {
     }
 }
 
-/// 4×4 responsive tactile PadGrid with press squash, glow animation, bevel, and velocity dynamics.
+/// The pads. How far from its middle a pad is hit makes it louder or softer.
 public struct PadGridView: View {
     @Environment(\.studioPalette) private var palette
     let pads: [Pads.Pad?]
@@ -666,8 +628,6 @@ public struct PadGridView: View {
     let dynamics: Bool
     let onDown: (Int, Float) -> Void
     let onUp: (Int) -> Void
-
-    @State private var flashTimes: [Int: Date] = [:]
 
     public var body: some View {
         GeometryReader { geo in
@@ -687,6 +647,20 @@ public struct PadGridView: View {
                     }
                 }
             }
+            .overlay(
+                TouchSurface(itemAt: { point in
+                    let col = Int(point.x / (cellW + gap)), row = Int(point.y / (cellH + gap))
+                    guard point.x >= 0, point.y >= 0, col < Pads.cols, row < Pads.rows else { return nil }
+                    let index = row * Pads.cols + col
+                    return index < pads.count && pads[index] != nil ? index : nil
+                }, onDown: { index, point in
+                    let x = (point.x - CGFloat(index % Pads.cols) * (cellW + gap)) / max(1, cellW)
+                    let y = (point.y - CGFloat(index / Pads.cols) * (cellH + gap)) / max(1, cellH)
+                    let fromMiddle = Float(min(1, max(abs(x - 0.5), abs(y - 0.5)) * 2))
+                    onDown(index, Pads.velocity(fromMiddle: fromMiddle, dynamics: dynamics))
+                }, onUp: onUp)
+                .accessibilityHidden(true)
+            )
         }
     }
 
@@ -737,22 +711,13 @@ public struct PadGridView: View {
             .frame(width: max(20, width), height: max(20, height))
             .scaleEffect(isDown ? 0.95 : 1.0)
             .animation(.spring(response: 0.12, dampingFraction: 0.65), value: isDown)
-            .gesture(
-                DragGesture(minimumDistance: 0)
-                    .onChanged { value in
-                        if !down.contains(index) {
-                            let nx = max(0, min(1, value.location.x / max(1, width)))
-                            let ny = max(0, min(1, value.location.y / max(1, height)))
-                            let fromMiddle = Float(max(abs(nx - 0.5), abs(ny - 0.5)) * 2.0)
-                            let vel = Pads.velocity(fromMiddle: fromMiddle, dynamics: dynamics)
-                            flashTimes[index] = Date()
-                            onDown(index, vel)
-                        }
-                    }
-                    .onEnded { _ in
-                        onUp(index)
-                    }
-            )
+            .accessibilityElement(children: .ignore)
+            .accessibilityLabel(pad.sub.isEmpty ? pad.label : "\(pad.label), \(pad.sub)")
+            .accessibilityAddTraits(.isButton)
+            .accessibilityAction {
+                onDown(index, Pads.velocity(fromMiddle: 0, dynamics: dynamics))
+                DispatchQueue.main.asyncAfter(deadline: .now() + 0.4) { onUp(index) }
+            }
         } else {
             RoundedRectangle(cornerRadius: radius, style: .continuous)
                 .stroke(palette.onSurface.opacity(0.14), lineWidth: 1.5)
